@@ -94,6 +94,7 @@ class DemoSource:
             Reading("DDR5 DIMM [#1]: Demo DDR5 (CHANNEL A)", "SPD Hub Температура", round(wobble(38, 3, 6), 1), "°C", "temp"),
             Reading("DDR5 DIMM [#3]: Demo DDR5 (CHANNEL B)", "SPD Hub Температура", round(wobble(36, 3, 7), 1), "°C", "temp"),
 
+            Reading("Memory Timings", "Memory Clock", 3200, "MHz", "clock"),
             Reading("Memory", "Memory Usage", round(wobble(46, 4, 7), 1), "%", "usage"),
             Reading("Memory", "Used Memory", round(wobble(14.1, 1, 7), 1), "GB", "data"),
             Reading("Memory", "Available Memory", round(wobble(16.9, 1, 7), 1), "GB", "data"),

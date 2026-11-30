@@ -675,6 +675,7 @@ function render(snap) {
   const ramPct   = m.ram_load ? Number(m.ram_load.value)
                  : (ramTotal ? (ramUsed / ramTotal) * 100 : null);
   setPercent("ram_pct", ramPct);
+  setNumber("ram_speed", fmt(m.ram_speed));
   setNumber("ram_used",  ramUsed  != null ? `${ramUsed.toFixed(1)} GB` : "--");
   setNumber("ram_total", ramTotal != null ? `${ramTotal.toFixed(1)} GB` : "--");
   if (ramPct != null) updateBar("ram_pct", ramPct, colorForLoad);
@@ -908,6 +909,7 @@ function demoSnapshot() {
       vram_ctrl_load: mk(+Math.max(0, w(14, 10, 4)).toFixed(1), "%", "GPU", "Нагрузка контроллера памяти ГП"),
       bus_load:  mk(+Math.max(0, w(30, 25, 5)).toFixed(1), "%", "GPU", "Нагрузка на шину ГП"),
       pcie_speed: mk(16, "GT/s", "GPU", "Скорость соединения PCIe"),
+      ram_speed: mk(6400, "МТ/с", "Тайминги памяти", "Частота памяти"),
       ram_load:  mk(+w(46, 4, 7).toFixed(1),            "%",   "Memory", "Memory Usage"),
       ram_used:  mk(+w(14.1, 1, 7).toFixed(1),          "GB",  "Memory", "Used"),
       ram_avail: mk(+w(16.9, 1, 7).toFixed(1),          "GB",  "Memory", "Available"),
@@ -1010,30 +1012,75 @@ function setupQuitButton() {
   });
 }
 
-/* ── кнопка «Отчёт»: скриншот + датчики в .zip на рабочем столе ── */
+// Превью получает готовый снимок. Каждый iframe имеет собственные приборы и таймеры.
+const isReportPreview = window.parent !== window && new URLSearchParams(location.search).has("report-preview");
+
+async function renderReportTheme(id, snap, stored, full, system) {
+  const theme = window.HudThemes.get(id);
+  const settings = window.HudThemes.settingsFor(theme, stored);
+  if (id === "matrix") settings.boot_mode = "off";
+  if (id === "soviet") settings.case = "modules";
+  activeTheme = theme;
+  document.documentElement.dataset.theme = id;
+  theme.start(settings, {});
+  await theme.apply(settings, system);
+  fullscreen = full;
+  showFullscreenState();
+  if (theme.exclusiveRender) renderStatus(snap);
+  else render(snap);
+  if (theme.render) theme.render(snap);
+  updateClock();
+  await document.fonts.ready;
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
+async function showReportTheme(id, snap, stored, full) {
+  document.getElementById("report-preview")?.remove();
+  const frame = document.createElement("iframe");
+  frame.id = "report-preview";
+  frame.title = "Снимок для отчёта";
+  frame.inert = true;
+  frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;z-index:2147483647";
+  const loaded = new Promise(resolve => { frame.onload = resolve; });
+  frame.src = new URL("?report-preview", location.href).href;
+  document.body.append(frame);
+  await loaded;
+  const system = id === "windows" ? await window.pywebview.api.get_system_theme() : null;
+  await frame.contentWindow.renderReportTheme(id, snap, stored, full, system);
+  return frame.isConnected;
+}
+
 function setupReportButton() {
   const btn = document.getElementById("report-btn");
   if (!btn || btn.dataset.ready) return;
   btn.dataset.ready = "1";
+  const title = btn.title;
+  let resetTimer;
   btn.addEventListener("click", async () => {
+    clearTimeout(resetTimer);
     btn.disabled = true;
     btn.textContent = "Сохраняю…";
     let res;
+    const hud = btn.closest(".hud");
+    hud.inert = true;
     try { res = await window.pywebview.api.save_report(); }
     catch (e) { res = { ok: false, error: String(e) }; }
+    finally { hud.inert = false; }
     btn.disabled = false;
     btn.dataset.state = res.ok ? "ok" : "err";
-    btn.textContent = res.ok ? "Сохранено на рабочий стол" : "Не удалось сохранить";
+    btn.textContent = res.ok ? `Сохранено · снимков ${res.screenshots}/3` : "Не удалось сохранить";
     btn.title = res.ok ? res.path : res.error;
-    setTimeout(() => {
+    resetTimer = setTimeout(() => {
       btn.textContent = "Отчёт";
       delete btn.dataset.state;
-      btn.title = "Скриншот и список датчиков одним архивом на рабочий стол — для автора";
+      btn.title = title;
     }, 5000);
   });
 }
 
 window.addEventListener("pywebviewready", async () => {
+  if (isReportPreview) return;
   setupReportButton();
   setupAppButtons();
   setupQuitButton();
@@ -1041,6 +1088,7 @@ window.addEventListener("pywebviewready", async () => {
   pollLoop(1000);
 });
 window.addEventListener("DOMContentLoaded", () => {
+  if (isReportPreview) return;
   setTimeout(async () => {
     if (!window.pywebview) {
       // открыто в браузере: сохранять отчёт и закрывать программу некому

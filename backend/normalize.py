@@ -12,6 +12,7 @@ Intel vs AMD, NVIDIA vs Radeon, разные платы и SSD. Поэтому �
 
 from __future__ import annotations
 
+import math
 import re
 import shutil
 from dataclasses import dataclass, field
@@ -25,6 +26,13 @@ class MetricRule:
     label_any: list[str] = field(default_factory=list)    # хотя бы одно слово в имени метки
     label_all: list[str] = field(default_factory=list)    # все слова в имени метки
     label_not: list[str] = field(default_factory=list)    # ни одного из этих слов в метке
+    units: tuple[str, ...] = ()
+    label_exact: tuple[str, ...] = ()
+
+
+_RAM_TIMINGS = ["тайминги памяти", "memory timings", "dram timings"]
+_RAM_RATE_UNITS = ("mt/s", "мт/с")
+_RAM_CLOCK_UNITS = ("mhz", "мгц")
 
 
 # Порядок важен: первое сработавшее правило выигрывает.
@@ -82,12 +90,16 @@ DEFAULT_RULES: list[MetricRule] = [
 
     MetricRule("gpu_temp", "temp", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
                label_any=["gpu", "core", "hot spot", "температура гп"], label_not=["memory", "vram"]),
-    # Hot Spot / junction: HWiNFO (рус.) называет это "Температура соединений в ГП"
     MetricRule("gpu_hotspot", "temp", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
-               label_any=["hot spot", "hotspot", "junction", "соединений"]),
+               label_any=["горячей точки гп", "gpu hot spot", "gpu hotspot"]),
+    MetricRule("gpu_hotspot", "temp", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
+               label_any=["hot spot", "hotspot", "junction", "соединений"],
+               label_not=["memory", "vram", "памяти"]),
     # Память GPU: у части карт (обычно топовых) есть отдельный датчик
     MetricRule("gpu_mem_temp", "temp", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
                label_any=["memory junction", "memory temperature", "температура памяти"]),
+    MetricRule("gpu_load", "usage", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
+               label_any=["использование гп", "gpu core load", "gpu utilization", "нагрузка на ядро"]),
     MetricRule("gpu_load", "usage", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
                label_any=["core", "gpu", "d3d", "3d", "нагрузка на ядро"],
                label_not=["memory", "vram", "controller", "памяти"]),
@@ -95,14 +107,21 @@ DEFAULT_RULES: list[MetricRule] = [
                label_any=["core", "gpu", "clock", "частота гп"],
                label_not=["memory", "vram", "video", "памяти", "эффективная", "видео"]),
     MetricRule("gpu_power", "power", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
-               label_any=["gpu", "power", "tgp", "asic"]),
+               label_any=["tgp", "total graphics power", "total board power", "board power draw"],
+               label_not=["limit", "ограничение", "предел"]),
+    MetricRule("gpu_power", "power", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
+               label_any=["gpu power", "gpu asic", "gpu package power", "gpu ppt"],
+               label_not=["limit", "ограничение", "предел", "rail"]),
+    MetricRule("gpu_power", "power", sensor_any=["gpu", "geforce", "radeon", "nvidia"],
+               label_any=["gpu", "power", "asic"], label_not=["limit", "ограничение", "предел"]),
     # HWiNFO: "Выделенная память ГП" / "GPU Memory Allocated" — вся занятая видеопамять
     # (в отличие от "Выделенная память D3D ГП", где только память Direct3D)
     MetricRule("vram_used", None, sensor_any=["gpu", "geforce", "radeon", "nvidia"],
-               label_any=["выделенная память гп", "gpu memory allocated"]),
+               label_any=["выделенная память гп", "gpu memory allocated", "использование памяти гп"],
+               units=("mb", "мб", "gb", "гб")),
     MetricRule("vram_used", None, sensor_any=["gpu", "geforce", "radeon", "nvidia"],
                label_any=["memory used", "vram used", "used dedicated"]),
-    # Radeon: общей занятой памяти HWiNFO не даёт, только память Direct3D
+    # Если общая занятая память отсутствует, используем показатель Direct3D.
     MetricRule("vram_used", None, sensor_any=["gpu", "geforce", "radeon", "nvidia"],
                label_any=["выделенная память d3d гп", "gpu d3d memory dedicated"]),
     # свободная видеопамять: вместе с занятой даёт полный объём VRAM
@@ -128,6 +147,10 @@ DEFAULT_RULES: list[MetricRule] = [
                label_any=["скорость соединения pcie", "pcie link speed"]),
 
     # HWiNFO отдаёт показатели физической памяти с типом "other", поэтому тип не проверяем
+    MetricRule("ram_speed", None, sensor_any=_RAM_TIMINGS, units=_RAM_RATE_UNITS,
+               label_exact=("memory data rate", "memory speed", "скорость памяти", "скорость передачи данных памяти")),
+    MetricRule("ram_speed", "clock", sensor_any=_RAM_TIMINGS, units=_RAM_CLOCK_UNITS,
+               label_exact=("memory clock", "dram clock", "частота памяти", "частота dram")),
     MetricRule("ram_load", None, label_any=["загрузка физической памяти", "physical memory load"]),
     MetricRule("ram_used", None, label_any=["используемая физическая память", "physical memory used"]),
     MetricRule("ram_avail", None, label_any=["доступная физическая память", "physical memory available"]),
@@ -170,6 +193,8 @@ def _norm(s: str) -> str:
 
 _GPU_WORDS = ("gpu", "geforce", "radeon", "nvidia")
 _MOBO_WORDS = ("nuvoton", "nct", "it87", "ite ", "motherboard", "mainboard")
+_GPU_RULES = [r for r in DEFAULT_RULES if any(w in r.sensor_any for w in _GPU_WORDS)]
+_OTHER_RULES = [r for r in DEFAULT_RULES if r not in _GPU_RULES]
 
 
 def _gpu_score(sensor: str) -> int:
@@ -198,8 +223,14 @@ def _fan_number(label: str) -> int:
 def _matches(reading, rule: MetricRule) -> bool:
     if rule.kind is not None and getattr(reading, "kind", None) != rule.kind:
         return False
+    if rule.units and _norm(reading.unit) not in rule.units:
+        return False
     sensor = _norm(reading.sensor)
     label = _norm(reading.label)
+    if rule.label_exact and label not in rule.label_exact:
+        return False
+    if rule.key == "ram_speed" and not (math.isfinite(reading.value) and reading.value > 0):
+        return False
     if rule.sensor_any and not any(w in sensor for w in rule.sensor_any):
         return False
     if rule.label_any and not any(w in label for w in rule.label_any):
@@ -243,15 +274,30 @@ def normalize(readings: list, overrides: dict | None = None) -> dict[str, Metric
 
     # 2) правила по умолчанию (не перетирают то, что уже задал пользователь).
     # Для датчиков видеокарты сначала смотрим основную карту, а не встроенную.
-    gpu_first = sorted(readings, key=lambda r: -_gpu_score(r.sensor))
-    for rule in DEFAULT_RULES:
-        if rule.key in result:
-            continue
-        pool = gpu_first if any(w in rule.sensor_any for w in _GPU_WORDS) else readings
-        for r in pool:
-            if _matches(r, rule):
-                result[rule.key] = Metric(rule.key, r.value, r.unit, r.sensor, r.label)
-                break
+    gpu_pools = {}
+    for r in readings:
+        sensor = _norm(r.sensor)
+        if any(w in sensor for w in _GPU_WORDS):
+            gpu_pools.setdefault(_gpu_score(r.sensor), []).append(r)
+    passes = [(readings, _OTHER_RULES)] + [(gpu_pools[s], _GPU_RULES) for s in sorted(gpu_pools, reverse=True)]
+    for pool, rules in passes:
+        for rule in rules:
+            if rule.key in result:
+                continue
+            for r in pool:
+                if _matches(r, rule):
+                    result[rule.key] = Metric(rule.key, r.value, r.unit, r.sensor, r.label)
+                    break
+
+    # При ручной привязке единицы также определяет источник. У DDR две передачи за такт.
+    speed = result.get("ram_speed")
+    if speed:
+        unit = _norm(speed.unit)
+        if unit in _RAM_CLOCK_UNITS + _RAM_RATE_UNITS and math.isfinite(speed.value) and speed.value > 0:
+            speed.value = round(speed.value * (2 if unit in _RAM_CLOCK_UNITS else 1))
+            speed.unit = "МТ/с"
+        else:
+            del result["ram_speed"]
 
     # 3) вентиляторы корпуса с платы: работающие, кроме процессорного и помпы
     if not any(k.startswith("fan_sys") for k in overrides):
@@ -268,7 +314,7 @@ def normalize(readings: list, overrides: dict | None = None) -> dict[str, Metric
     # 3б) Radeon: "Память ГП A0/A1 Температура" … "H0/H1" — по чипам; берём максимум
     if "gpu_mem_temp" not in result:
         chips = [
-            r for r in gpu_first
+            r for r in readings
             if r.kind == "temp" and _gpu_score(r.sensor) > 0
             and (("память гп" in _norm(r.label) and "температура" in _norm(r.label))
                  or ("gpu memory" in _norm(r.label) and "temp" in _norm(r.label)))
@@ -282,6 +328,8 @@ def normalize(readings: list, overrides: dict | None = None) -> dict[str, Metric
     for m in result.values():
         if m.unit.strip().lower() in ("мб", "mb"):
             m.value = round(m.value / 1024, 1)
+            m.unit = "GB"
+        elif _norm(m.unit) in ("gb", "гб"):
             m.unit = "GB"
 
     # 5) полный объём видеопамяти = занятая + свободная, округлённо до целых ГБ

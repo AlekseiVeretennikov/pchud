@@ -652,6 +652,8 @@ body.boot-pending .hud { opacity: 0; }
 .dimm-row .mb-tile__spark { flex: 1 1 0; height: 0; min-height: 0; }
 .mem-block__divider { height: 1px; background: var(--line); }
 .mem-block__head { display: flex; align-items: baseline; justify-content: space-between; }
+.mem-block__speed { margin: 0 auto 0 12px; font: 12px var(--mono); color: var(--ink-dim); white-space: nowrap; }
+.mem-block__speed b { color: var(--ink); }
 .mem-block__title {
   font-family: var(--mono);
   font-weight: 700; font-size: 13px;

@@ -66,8 +66,13 @@
       window.HudBoot.skip();
     },
 
-    async apply(settings) {
+    async apply(settings, previewSystem) {
       current = settings;
+      if (previewSystem !== undefined) {
+        system = previewSystem;
+        paint();
+        return;
+      }
       paint();                                        // сразу — по известным цветам
       await readSystem();
       paint();

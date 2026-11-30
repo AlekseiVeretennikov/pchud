@@ -230,6 +230,7 @@ class Api:
         self._config = config
         # опрос и отчёт идут из разных потоков pywebview — не даём им читать датчики одновременно
         self._lock = threading.Lock()
+        self._report_lock = threading.Lock()
         self._window = None
         self._fullscreen = bool(config.get("fullscreen") or config.get("start_fullscreen"))
         self._last_monitor = None
@@ -299,10 +300,16 @@ class Api:
         return launch(app)
 
     def save_report(self) -> dict:
-        """Кнопка «Отчёт»: скриншот + датчики в .zip на рабочем столе."""
+        """Один замер для текста и трёх тем. Опрос HUD продолжается во время съёмки."""
         from .report import save_report
-        with self._lock:
-            return save_report(self._manager)
+        if not self._report_lock.acquire(blocking=False):
+            return {"ok": False, "error": "Отчёт уже собирается"}
+        try:
+            with self._lock:
+                snap, raw = self._manager.snapshot_with_readings()
+            return save_report(self._window, snap, raw, self._config, self._fullscreen)
+        finally:
+            self._report_lock.release()
 
     def get_config(self) -> dict:
         return {

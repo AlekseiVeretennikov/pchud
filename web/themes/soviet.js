@@ -148,11 +148,6 @@
   const vfdSvg = (cls) => `<svg class="${cls}" viewBox="0 0 24 34">${Object.entries(SEG_RECT).map(([k, [x, y, w, h]]) =>
     `<rect data-s="${k}" x="${x}" y="${y}" width="${w}" height="${h}" rx="1.4"/>`).join("")}` +
     `<circle cx="21.6" cy="31" r="1.8"/></svg>`;
-  const segments = (svg) => {
-    const out = {};
-    svg.querySelectorAll("rect").forEach((r) => { out[r.dataset.s] = r; });
-    return out;
-  };
   function glowInd(style, digits, frac, cls) {
     const el = document.createElement("span");
     el.className = `sv-ind sv-ind--${style} sv-ind--off ${cls}`.trim();
@@ -168,10 +163,9 @@
         cells.push({ el: c, ghost: c.firstChild, live: c.lastChild, ghostFx: null, liveFx: null, cur: "-" });
       } else {
         c.className = "sv-vfd";
-        c.innerHTML = vfdSvg("sv-vfd__ghost") + vfdSvg("sv-vfd__live");
-        const ghost = c.firstChild, live = c.lastChild;
-        cells.push({ el: c, ghost, live, ghostSeg: segments(ghost), liveSeg: segments(live),
-          dot: live.querySelector("circle"), segFx: {}, cur: null });
+        c.innerHTML = vfdSvg("sv-vfd__base") + vfdSvg("sv-vfd__live");
+        const live = c.lastChild;
+        cells.push({ segments: live.querySelectorAll("rect"), cur: null });
         if (frac && i === digits - 1) live.querySelector("circle").classList.add("on");   // запятая
       }
       el.append(c);
@@ -194,28 +188,9 @@
           { duration: 180, easing: "ease-out" },
         );
       } else {
-        const before = SEG[old] || "", after = SEG[ch] || "";
-        // Общие для старой и новой цифры сегменты вообще не анимируем: они остаются
-        // стабильной опорой. Разгораются только новые, угасают только исчезающие.
-        for (const k in c.liveSeg) {
-          if (c.segFx[k]) c.segFx[k].cancel();
-          const was = before.includes(k), will = after.includes(k);
-          const ghost = c.ghostSeg[k], live = c.liveSeg[k];
-          ghost.classList.toggle("on", was && !will);
-          live.classList.toggle("on", will);
-          if (!was && will) {
-            c.segFx[k] = live.animate(
-              [{ opacity: 0.12 }, { opacity: 1 }],
-              { duration: 160, easing: "ease-out" },
-            );
-          } else if (was && !will) {
-            c.segFx[k] = ghost.animate(
-              [{ opacity: 1 }, { opacity: 0 }],
-              { duration: 260, easing: "ease-out", fill: "forwards" },
-            );
-          } else {
-            delete c.segFx[k];
-          }
+        const lit = SEG[ch] || "";
+        for (const segment of c.segments) {
+          segment.classList.toggle("on", lit.includes(segment.dataset.s));
         }
       }
     };
@@ -271,6 +246,7 @@
     const ang = (v) => A0 + ((Math.max(min - 3, Math.min(max + 3, v ?? min)) - min) / (max - min)) * (A1 - A0);
     let s = `<svg class="sv-round" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
       <circle cx="${c}" cy="${c}" r="${R + 4}" class="sv-face"/>
+      <circle cx="${c}" cy="${c}" r="${R + 4}" fill="url(#sv-dial-well)"/>
       <path d="${arc(c, c, R - 12, ang(red), A1)}" class="sv-zone" stroke-width="9" fill="none"/>`;
     for (let v = min; v <= max + 1e-9; v += minor) {
       const a = ang(v), major = Math.abs((v - min) % step) < 1e-6;
@@ -284,10 +260,16 @@
     s += `<path d="${arc(c, c, R - 6, A0, A1)}" class="sv-tick" stroke-width="1.2" fill="none"/>
       <text x="${c}" y="${c + R * 0.36}" class="sv-num" font-size="${(size * 0.1).toFixed(1)}">${unit}</text>
       <foreignObject x="${c - 45}" y="${c + R * 0.43}" width="90" height="36"><div xmlns="http://www.w3.org/1999/xhtml" class="sv-dialwin">${ind(id, 3, 0, "sv-slot--dial")}</div></foreignObject>
-      <g class="sv-needle"><line x1="${c}" y1="${c + R * 0.2}" x2="${c}" y2="${c - R + 8}" class="sv-needle__body" stroke-width="3.2"/>
-        <line x1="${c}" y1="${c - R * 0.55}" x2="${c}" y2="${c - R + 8}" class="sv-needle__tip" stroke-width="3.2"/></g>
-      <circle cx="${c}" cy="${c}" r="${size * 0.06}" fill="#1c1b19"/><circle cx="${c}" cy="${c}" r="${size * 0.025}" fill="#77756e"/>
-      <circle cx="${c}" cy="${c}" r="${R + 4}" class="sv-glass"/></svg>`;
+      <g class="sv-pointer-shadow"><g class="sv-needle">
+        <g transform="translate(${c} ${c})">
+          <path d="M -3 16 Q 0 19 3 16 L 1.5 ${-R * 0.55} H -1.5 Z" fill="#24221d"/>
+          <path d="M -1.5 ${-R * 0.55} H 1.5 L 0 ${-R + 7} Z" fill="var(--sv-red)"/>
+        </g></g>
+        <circle cx="${c}" cy="${c}" r="10" fill="#272621"/>
+        <circle cx="${c}" cy="${c}" r="8.5" fill="url(#sv-pivot-cap)"/>
+      </g>
+      <circle cx="${c}" cy="${c}" r="${R + 4}" class="sv-glass"/>
+      <circle cx="${c}" cy="${c}" r="${R + 4}" fill="none" stroke="url(#sv-glass-seat)" stroke-width="2.5"/></svg>`;
     host.innerHTML = `<div class="sv-bezel">${s}</div>`;
     const n = needle(host.querySelector(".sv-needle"), c, c, ang);
     return { set(v) { n.set(v); setInd(id, v == null ? null : Math.round(v)); } };
@@ -298,14 +280,22 @@
   function stepFor(max) { return max <= 100 ? 20 : max <= 200 ? 50 : max <= 600 ? 100 : 200; }
   function panelMeter(host, { w = 180, h = 130, max = 100, unit = "%", red = null, grow = false }) {
     const cx = w / 2, cy = h + 30, R = h + 6, A = 37;
+    const needleId = `sv-pointer-${host.dataset.gauge}`;
+    const mirrorMask = `sv-mirror-${host.dataset.gauge}`;
+    const mirrorArc = arc(cx, cy, R - 44, -A, A);
     const m = { max, needle: null, value: null };
     function build() {
       const step = stepFor(m.max), minor = step / 5;
       const ang = (v) => -A + (Math.max(-0.03, Math.min(1.03, (v ?? 0) / m.max))) * 2 * A;
       const redFrom = red != null ? red * m.max : null;
       let s = `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+        <defs><mask id="${mirrorMask}" maskUnits="userSpaceOnUse" x="0" y="0" width="${w}" height="${h - 32}">
+          <path d="${mirrorArc}" stroke="white" stroke-width="5" fill="none"/></mask></defs>
         <rect width="${w}" height="${h}" class="sv-face"/>
-        <path d="${arc(cx, cy, R - 44, -A, A)}" class="sv-mirror" stroke-width="5" fill="none"/>`;
+        <rect width="${w}" height="${h - 32}" fill="url(#sv-recess-sides)"/>
+        <rect width="${w}" height="${h - 32}" fill="url(#sv-recess-top)"/>
+        <path d="${mirrorArc}" class="sv-mirror" stroke-width="5" fill="none"/>
+        <g mask="url(#${mirrorMask})" opacity="0.43"><use href="#${needleId}" transform="translate(3.5 1)"/></g>`;
       if (redFrom != null) s += `<path d="${arc(cx, cy, R - 29, ang(redFrom), A)}" class="sv-zone" stroke-width="6" fill="none"/>`;
       for (let v = 0; v <= m.max + 1e-9; v += minor) {
         const a = ang(v), major = Math.abs(v % step) < 1e-6;
@@ -317,7 +307,8 @@
         }
       }
       s += `<svg x="0" y="0" width="${w}" height="${h - 32}" overflow="hidden">
-          <g class="sv-needle"><line x1="${cx}" y1="${cy - 30}" x2="${cx}" y2="${cy - R + 6}" class="sv-needle__body" stroke-width="2"/></g></svg>
+          <g class="sv-pointer-shadow"><g class="sv-needle" id="${needleId}"><line x1="${cx}" y1="${cy - 30}" x2="${cx}" y2="${cy - R + 25}" class="sv-needle__body" stroke-width="2"/>
+            <line x1="${cx}" y1="${cy - R + 37}" x2="${cx}" y2="${cy - R + 25}" class="sv-needle__tip" stroke-width="2"/></g></g></svg>
         <rect y="${h - 32}" width="${w}" height="32" fill="#1d1c1a"/>
         <text x="${cx}" y="${h - 10}" class="sv-num sv-num--light" font-size="18">${unit}</text>
         <text x="${w - 8}" y="${h - 11}" text-anchor="end" class="sv-mark">кл. 1,5</text>
@@ -360,7 +351,7 @@
     ctx.fillStyle = dim ? "#9d977f" : "#f2ecd9";
     ctx.fillRect(0, 0, W, H);
 
-    const PEN = 12;                                   // правый край: каретка с пером
+    const PEN = 17;                                   // от кончика пера до крышки направляющей
     // пока запись короче окна (первые минуты после запуска), лента идёт крупнее:
     // окно растёт от минуты до полного (10 минут у плиток платы и ГП)
     const filled = Math.max(...series.map((sr) => (sr.hist || []).length));
@@ -370,33 +361,43 @@
     // вертикальная сетка привязана ко времени — бумага «едет» вместе с записью
     const minorEvery = Math.max(1, Math.round(n / 30)), majorEvery = minorEvery * 5;
     const ink = dim ? "120,40,20" : "196,92,60";
+    const perforations = new Path2D();
     ctx.lineWidth = 1;
     for (let i = -1; i <= n; i++) {
       const g = phase - (n - 1 - i);
       if (((g % minorEvery) + minorEvery) % minorEvery) continue;
       const x = X(i);
-      if (x < 0 || x > plotW) continue;
+      if (x < 0 || x > W) continue;
       ctx.strokeStyle = `rgba(${ink},${g % majorEvery === 0 ? 0.45 : 0.2})`;
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      // Отверстия протяжки движутся с лентой. В низком окне оставляем поля чистыми.
+      if (H >= 56 && g % (minorEvery * 2) === 0) {
+        perforations.roundRect(x - 1.6, 2, 3.2, 1.8, .65);
+        perforations.roundRect(x - 1.6, H - 3.8, 3.2, 1.8, .65);
+      }
     }
     ctx.strokeStyle = `rgba(${ink},0.2)`;
     for (let k = 1; k < 6; k++) {
       const y = Math.round((H * k) / 6) + 0.5;
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
     }
+    ctx.fillStyle = dim ? "#696553" : "#9e947f";
+    ctx.fill(perforations);
 
-    // каретка — общая, перья — у каждой линии своё
+    // Бумага уходит под направляющую. Наконечник выступает из неё до конца штриха.
     const pens = series.map((sr) => plotPen(ctx, sr, { n, H, X, dim, plotW, scope: false }));
-    ctx.fillStyle = "#151513";
-    ctx.fillRect(plotW, 0, PEN, H);
-    pens.forEach(({ py, color }, i) => {
-      ctx.fillStyle = series.length > 1 ? color : "#c9c4b4";
-      ctx.beginPath(); ctx.moveTo(plotW - 2, py); ctx.lineTo(W, py - 5); ctx.lineTo(W, py + 5); ctx.closePath(); ctx.fill();
+    const guide = ctx.createLinearGradient(plotW, 0, W, 0);
+    guide.addColorStop(0, "rgba(53,42,27,0)"); guide.addColorStop(.30, "rgba(53,42,27,.26)");
+    guide.addColorStop(.31, "#272822"); guide.addColorStop(.52, "#34352f");
+    guide.addColorStop(.57, "#aba89a"); guide.addColorStop(.69, "#797a6e");
+    guide.addColorStop(.82, "#474940"); guide.addColorStop(.84, "#262822"); guide.addColorStop(1, "#34352e");
+    ctx.fillStyle = guide; ctx.fillRect(plotW, 0, PEN, H);
+    pens.forEach(({ py }) => {
+      const y = py ?? H - 5;
+      ctx.fillStyle = "#b52e24";
+      ctx.beginPath(); ctx.moveTo(plotW, y); ctx.lineTo(plotW + 11, y - 4);
+      ctx.lineTo(plotW + 11, y + 4); ctx.closePath(); ctx.fill();
     });
-    // блик стекла
-    const gl = ctx.createLinearGradient(0, 0, W * 0.6, H);
-    gl.addColorStop(0, "rgba(255,255,255,0.18)"); gl.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = gl; ctx.fillRect(0, 0, W, H);
   }
 
   // одно перо: сглаживание, шкала, кривая; возвращает высоту пера у края бумаги
@@ -427,12 +428,31 @@
     const Y = (v) => H - 4 - ((Math.max(a, Math.min(b, v)) - a) / (b - a)) * (H - 8);
     // кривая: через середины отрезков, сами точки — опорные (ломаная без углов)
     const off = n - data.length;
-    const pts = [];
-    data.forEach((v, i) => { if (v != null) pts.push([X(off + i), Y(v)]); });
+    const path = new Path2D();
+    let previous = null, py = null;
+    data.forEach((v, i) => {
+      if (v == null) { previous = null; py = null; return; }
+      const x = X(off + i), y = Y(v), last = i === data.length - 1;
+      if (!previous) {
+        path.moveTo(Math.min(x, plotW), y);
+        if (last) py = y;
+      } else {
+        const [px, previousY] = previous;
+        if (last) {
+          // Перо и светящаяся точка касаются фактического конца следа между отсчётами.
+          py = previousY + (y - previousY) * Math.min(1, (plotW - px) / (x - px));
+          path.quadraticCurveTo(px, previousY, Math.min(x, plotW), py);
+        } else {
+          path.quadraticCurveTo(px, previousY, (px + x) / 2, (previousY + y) / 2);
+          if (data[i + 1] == null) path.lineTo(x, y);
+        }
+      }
+      previous = [x, y];
+    });
     const ink = INKS[inkName || opts.ink] || INKS.violet;
     const kit = scopeKit();
     const beam = (inkName && kit[inkName]) || kit.main;
-    if (scope && pts.length > 1) {
+    if (scope && known.length > 1) {
       // послесвечение: левая (старая) часть следа тусклее, у точки луча — ярче всего
       const fade = (k) => {
         const g = ctx.createLinearGradient(0, 0, plotW, 0);
@@ -441,41 +461,21 @@
         g.addColorStop(1, `rgba(${beam},${k})`);
         return g;
       };
-      const path = () => {
-        ctx.beginPath();
-        ctx.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length - 1; i++) {
-          ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
-        }
-        ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
-      };
       const k = dim ? 0.6 : 1;
       ctx.lineJoin = "round"; ctx.lineCap = "round";
       ctx.shadowColor = `rgba(${beam},${0.9 * k})`;
       ctx.shadowBlur = 7;
-      path(); ctx.strokeStyle = fade(0.55 * k); ctx.lineWidth = 3; ctx.stroke();
+      ctx.strokeStyle = fade(0.55 * k); ctx.lineWidth = 3; ctx.stroke(path);
       ctx.shadowBlur = 0;
-      path(); ctx.strokeStyle = fade(k); ctx.lineWidth = 1.3; ctx.stroke();
-    } else if (pts.length > 1) {
-      ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length - 1; i++) {
-        ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
-      }
-      ctx.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+      ctx.strokeStyle = fade(k); ctx.lineWidth = 1.3; ctx.stroke(path);
+    } else if (known.length > 1) {
       ctx.strokeStyle = ink;
       ctx.globalAlpha = dim ? 0.8 : 0.9;
       ctx.lineWidth = 1.7; ctx.lineJoin = "round"; ctx.lineCap = "round";
-      ctx.stroke();
+      ctx.stroke(path);
       ctx.globalAlpha = 1;
     }
-    // перо — на краю бумаги, между двумя последними значениями
-    let py = H - 4;
-    if (pts.length > 1) {
-      const p = pts[pts.length - 2], q = pts[pts.length - 1];
-      py = q[0] === p[0] ? q[1] : p[1] + (q[1] - p[1]) * Math.max(0, Math.min(1, (plotW - p[0]) / (q[0] - p[0])));
-    } else if (pts.length) py = pts[0][1];
-    return { py, color: ink, beam };
+    return { py, beam };
   }
 
   /* ── осциллограф: экран с зелёным люминофором, неподвижная сетка-градуировка
@@ -483,13 +483,16 @@
      след луча едет справа налево, яркая точка луча — у правого края экрана ── */
   function drawScope(ctx, W, H, series, len, f, dim) {
     const kit = scopeKit();
-    const bg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.max(W, H) * 0.7);
+    ctx.save();
+    ctx.scale(W, H);
+    const bg = ctx.createRadialGradient(.5, .48, .08, .5, .5, .72);
     bg.addColorStop(0, dim ? kit.bgDim : kit.bg[0]);
     bg.addColorStop(1, kit.bg[1]);
     ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillRect(0, 0, 1, 1);
+    ctx.restore();
 
-    const BEAM = 5;                                   // поле справа: точка луча не упирается в рамку
+    const BEAM = 5;                                   // за точкой луча остаётся узкое поле
     const filled = Math.max(...series.map((sr) => (sr.hist || []).length));
     const n = Math.max(2, Math.min(len, Math.max(60, filled)));
     const plotW = W - BEAM, step = plotW / (n - 1);
@@ -522,20 +525,15 @@
     const beams = series.map((sr) => plotPen(ctx, sr, { n, H, X, dim, plotW, scope: true }));
     // точка луча: белёсое ядро в ореоле цвета луча
     beams.forEach(({ py, beam }) => {
-      ctx.shadowColor = `rgba(${beam},1)`;
-      ctx.shadowBlur = 10;
-      ctx.fillStyle = dim ? `rgba(${beam},0.9)` : "rgba(255,250,240,0.95)";
-      ctx.beginPath(); ctx.arc(plotW, py, 2.2, 0, Math.PI * 2); ctx.fill();
+      if (py == null) return;
+      ctx.shadowColor = `rgba(${beam},${dim ? .55 : .95})`;
+      ctx.shadowBlur = dim ? 4 : 7;
+      ctx.fillStyle = `rgb(${beam})`;
+      ctx.beginPath(); ctx.arc(plotW, py, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = dim ? "rgba(255,251,237,.48)" : "#fffae9";
+      ctx.beginPath(); ctx.arc(plotW, py, .85, 0, Math.PI * 2); ctx.fill();
     });
-    ctx.shadowBlur = 0;
-
-    // выпуклое стекло трубки: затемнение к углам и блик
-    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
-    vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,0.55)");
-    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
-    const gl = ctx.createLinearGradient(0, 0, W * 0.5, H);
-    gl.addColorStop(0, "rgba(255,255,255,0.07)"); gl.addColorStop(1, "rgba(255,255,255,0)");
-    ctx.fillStyle = gl; ctx.fillRect(0, 0, W, H);
   }
 
   /* Самописцы с окном в минуту (сеть, кадры) перерисовываются каждый кадр — лента
@@ -584,8 +582,10 @@
   function meterRow(p) {
     return `<div class="sv-meters">
       <div class="sv-mcol"><div data-gauge="${p}_temp"></div><span class="sv-cap">Температура</span></div>
-      <div class="sv-mcol"><div data-gauge="${p}_load"></div><span class="sv-cap">Нагрузка</span></div>
-      <div class="sv-mcol"><div data-gauge="${p}_power"></div><span class="sv-cap">Мощность</span></div>
+      <div class="sv-meter-pair">
+        <div class="sv-mcol"><div data-gauge="${p}_load"></div><span class="sv-cap">Нагрузка</span></div>
+        <div class="sv-mcol"><div data-gauge="${p}_power"></div><span class="sv-cap">Мощность</span></div>
+      </div>
       <div class="sv-readouts">${p === "cpu"
         ? readout("cpu_clock", "Частота", "МГц", 4) + readout("vrm_temp", "Температура VRM", "°C", 3, 1)
         : readout("gpu_clock", "Частота", "МГц", 4) + readout("gpu_hotspot", "Горячая точка", "°C", 3, 1)}</div>
@@ -602,7 +602,25 @@
     root.innerHTML = `
     <svg width="0" height="0" style="position:absolute"><defs><linearGradient id="sv-glass" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#fff" stop-opacity="0.32"/><stop offset="0.45" stop-color="#fff" stop-opacity="0.04"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs></svg>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+      <radialGradient id="sv-dial-well" cx=".5" cy=".5" r=".5" fx=".59" fy=".64">
+        <stop offset=".86" stop-color="#443725" stop-opacity="0"/>
+        <stop offset=".95" stop-color="#443725" stop-opacity=".17"/>
+        <stop offset="1" stop-color="#30291f" stop-opacity=".62"/></radialGradient>
+      <linearGradient id="sv-glass-seat" x2=".6" y2="1">
+        <stop stop-color="#23221e"/><stop offset=".5" stop-color="#46443d"/><stop offset="1" stop-color="#8b8779"/></linearGradient>
+      <radialGradient id="sv-pivot-cap" cx=".34" cy=".27" r=".77">
+        <stop stop-color="#aaa69a"/><stop offset=".28" stop-color="#8b887e"/>
+        <stop offset=".72" stop-color="#5a5851"/><stop offset="1" stop-color="#302f2b"/></radialGradient>
+      <linearGradient id="sv-recess-top" gradientUnits="userSpaceOnUse" x2="0" y2="9">
+        <stop stop-color="#302a20" stop-opacity=".55"/><stop offset=".35" stop-color="#302a20" stop-opacity=".20"/>
+        <stop offset="1" stop-color="#302a20" stop-opacity="0"/></linearGradient>
+      <linearGradient id="sv-recess-sides">
+        <stop stop-color="#302a20" stop-opacity=".42"/><stop offset=".035" stop-color="#302a20" stop-opacity="0"/>
+        <stop offset=".975" stop-color="#302a20" stop-opacity="0"/><stop offset="1" stop-color="#302a20" stop-opacity=".20"/></linearGradient>
+      <linearGradient id="sv-mirror-metal" x2="0" y2="1">
+        <stop stop-color="#a0a39a"/><stop offset=".5" stop-color="#c6c8bd"/><stop offset="1" stop-color="#b0b2a9"/></linearGradient>
+    </defs></svg>
     <section class="sv-card sv-card--cpu">${screws}
       <div class="sv-head"><span class="sv-plate">ЦП</span><span class="sv-name" data-name="cpu">—</span>${lampPair("cpu", "ЦП")}</div>
       ${meterRow("cpu")}
@@ -612,15 +630,20 @@
       <div class="sv-head"><span class="sv-plate">ГП</span><span class="sv-name" data-name="gpu">—</span>${lampPair("gpu", "ГП")}</div>
       ${meterRow("gpu")}
       <div class="sv-memblock">
-        <div class="sv-sect"><b>ОЗУ</b> память</div>
+        <div class="sv-sect"><b>ОЗУ</b> память
+          <span class="sv-edge__v sv-ram-speed" title="Скорость передачи данных DDR. За такт память выполняет две передачи.">
+            <span class="sv-cap">Скорость ОЗУ</span>${ind("ram_speed", 5, 0, "sv-slot--sm")}<span class="sv-unit">МТ/с</span>
+          </span></div>
         <div class="sv-mems" data-mems></div>
         <div class="sv-dimms" data-dimms></div>
       </div>
       <div class="sv-sect"><b>МП</b> плата и охлаждение</div>
       <div class="sv-board">
-        <div class="sv-mbrow"><span class="sv-plate">Плата</span>${mbItem("chipset", "Чипсет", "°C", 3)}${mbItem("sys", "Плата", "°C", 3)}${mbItem("soc", "Напряжение SoC", "В", 1, 3)}</div>
-        <div class="sv-mbrow"><span class="sv-plate">Охлаждение</span>${mbItem("pump", "Помпа", "об/мин", 4)}${mbItem("fans", "Вент. корпуса", "об/мин", 4)}${mbItem("fan", "Вент. ГП", "об/мин", 4)}</div>
-        <div class="sv-mbrow"><span class="sv-plate">Шина PCIe</span>${mbItem("bus", "Загрузка", "%", 3)}${mbItem("pcie", "Скорость", "ГТ/с", 2, 1)}</div>
+        <div class="sv-board__module">
+          <div class="sv-mbrow"><span class="sv-plate">Плата</span>${mbItem("chipset", "Чипсет", "°C", 3)}${mbItem("sys", "Плата", "°C", 3)}${mbItem("soc", "Напряжение SoC", "В", 1, 3)}</div>
+          <div class="sv-mbrow"><span class="sv-plate">Охлаждение</span>${mbItem("pump", "Помпа", "об/мин", 4)}${mbItem("fans", "Вент. корпуса", "об/мин", 4)}${mbItem("fan", "Вент. ГП", "об/мин", 4)}</div>
+          <div class="sv-mbrow"><span class="sv-plate">Шина PCIe</span>${mbItem("bus", "Загрузка", "%", 3)}${mbItem("pcie", "Скорость", "ГТ/с", 2, 1)}</div>
+        </div>
       </div>
     </section>
     <div class="sv-mini">
@@ -661,15 +684,26 @@
 
   /* ── ядра: профильные приборы по группам (ККД) ─────────── */
   const CORE_HOT = 80;
+  const TEMP_RED_SHARE = 0.125;
   // цифры шкалы нагрузки — слева от каждой шкалы, на щите
-  const EDGE_NUMS = [100, 50, 0].map((v) => `<b style="bottom:calc(4px + ${v / 100} * (100% - 8px))">${v}</b>`).join("");                       // с этой температуры цифры ядра краснеют
-  // вертикальный газоразрядный столбик: светятся штрихи снизу до уровня (0…100 %)
-  function vFill(bar, pct) {
-    if (!bar) return;
-    const h = bar.clientHeight - 6;
-    if (h <= 0) return;
-    const n = Math.floor(h / SEG_PITCH);
-    bar.firstChild.style.height = `${Math.round((Math.max(0, Math.min(100, pct)) / 100) * n) * SEG_PITCH}px`;
+  const EDGE_NUMS = [100, 50, 0].map((v) => `<b style="bottom:calc(4px + ${v / 100} * (100% - 8px))">${v}</b>`).join("");
+
+  // Разделяем диапазоны по целым штрихам. На самом пороге зажигается первый красный.
+  const SEG_PITCH = 4;
+  function segFill(bar, value, min = 0, max = 100, red = 90, redShare = 0.10) {
+    const vertical = bar.classList.contains("sv-vbar");
+    const length = vertical ? bar.clientHeight - 6 : bar.clientWidth;
+    const count = Math.floor(length / SEG_PITCH);
+    if (count < 1) return;
+    const reading = Math.max(min, Math.min(max, value ?? min));
+    const redCount = Math.max(1, Math.round(count * redShare));
+    const normalCount = count - redCount;
+    const lit = reading < red
+      ? Math.round(normalCount * (reading - min) / (red - min))
+      : normalCount + 1 + Math.round((redCount - 1) * (reading - red) / (max - red));
+    const ink = bar.firstElementChild;
+    ink.style.setProperty("--red-start", `${normalCount * SEG_PITCH}px`);
+    ink.style[vertical ? "height" : "width"] = `${lit * SEG_PITCH}px`;
   }
   function renderCores(cores, groups, m) {
     const host = $("[data-cores]");
@@ -715,7 +749,7 @@
       setInd(`core_t_${c.id}`, t);                   // с десятыми: окошко той же ширины, что у частоты
       const tslot = el.querySelector(`[data-ind="core_t_${c.id}"]`);
       if (tslot) tslot.classList.toggle("sv-slot--hot", t != null && t >= CORE_HOT);
-      vFill(el.querySelector(".sv-vbar"), t == null ? 0 : ((t - 30) / 70) * 100);
+      segFill(el.querySelector(".sv-vbar"), t, 30, 100, CORE_HOT, TEMP_RED_SHARE);
       el.title = `Ядро ${c.id + 1}: ${c.sleep ? "спит" : `${Math.round(load)} %`}${c.temp != null ? `, ${Math.round(c.temp)} °C` : ""}`;
     }
     for (const g of groups) {
@@ -762,7 +796,15 @@
   }
 
   /* У каждой планки своё табло справа от шкалы. Максимум в заголовке общий для всех слотов. */
-  const DIMM_LO = 20, DIMM_HI = 80;
+  const DIMM_LO = 20, DIMM_HOT = 65, DIMM_HI = 80;
+  const dimmTicks = [];
+  for (let t = DIMM_LO; t <= DIMM_HI; t += 5) {
+    const pos = t <= DIMM_HOT
+      ? (1 - TEMP_RED_SHARE) * (t - DIMM_LO) / (DIMM_HOT - DIMM_LO)
+      : 1 - TEMP_RED_SHARE + TEMP_RED_SHARE * (t - DIMM_HOT) / (DIMM_HI - DIMM_HOT);
+    const label = (t - DIMM_LO) % 15 === 0 ? t : "";
+    dimmTicks.push(`<span style="left:${pos * 100}%">${label}</span>`);
+  }
   let dimmMax = null;
   function renderDimms(dimms) {
     const host = $("[data-dimms]");
@@ -778,12 +820,12 @@
           <span class="sv-plate sv-plate--sm">Планки</span>
           <span class="sv-edge__v"><span class="sv-cap">Макс. с запуска</span>${ind("dimm_max", 2, 1, "sv-slot--sm")}<span class="sv-unit">°C</span></span>
         </div>${list.map(line).join("")}
-        <div class="sv-dimmscale"><div class="sv-ticks"></div><div class="sv-ticknums"><span>20</span><span>35</span><span>50</span><span>65</span><span>80</span></div></div>` : "";
+        <div class="sv-dimmscale"><div>${dimmTicks.join("")}</div></div>` : "";
       host.querySelectorAll("[data-ind]").forEach(mount);
     }
     for (const d of list) {
       setInd(`dimm${d.slot}`, Number(d.temp));
-      segFill(host.querySelector(`[data-dimmbar="${d.slot}"]`), ((d.temp - DIMM_LO) / (DIMM_HI - DIMM_LO)) * 100);
+      segFill(host.querySelector(`[data-dimmbar="${d.slot}"]`), d.temp, DIMM_LO, DIMM_HI, DIMM_HOT, TEMP_RED_SHARE);
       dimmMax = dimmMax == null ? Number(d.temp) : Math.max(dimmMax, Number(d.temp));
     }
     setInd("dimm_max", list.length ? dimmMax : null);
@@ -793,13 +835,6 @@
   /* Накопители. Шкала — плоский газоразрядный индикатор (как ИН-26): заполненность диска.
      Свечение — отдельными штрихами, погашенные штрихи видны тускло. Меняющиеся числа —
      индикаторами (как «Цифры»), объём диска не меняется — он выбит на щите. */
-  const SEG_PITCH = 4;                      // шаг штрихов шкалы, px
-  function segFill(bar, pct) {
-    const w = bar.clientWidth;
-    if (!w) return;
-    const n = Math.floor(w / SEG_PITCH);
-    bar.firstChild.style.width = `${Math.round((Math.max(0, Math.min(100, pct || 0)) / 100) * n) * SEG_PITCH}px`;
-  }
   function renderDrives(drives) {
     const host = $("[data-drives]");
     const list = drives || [];
@@ -811,7 +846,7 @@
       host.innerHTML = list.length ? list.map((d) => {
         const total = d.total_gb ? (big(d) ? `${comma((d.total_gb / 1024).toFixed(1))} ТБ` : `${Math.round(d.total_gb)} ГБ`) : "";
         return `<div class="sv-drive" data-letter="${d.letter}">
-          <span class="sv-drive__l">${d.letter}</span><span class="sv-drive__k">${d.kind === "HDD" ? "ЖМД" : d.kind === "NVMe" ? "NVMe" : "ТТН"}</span>
+            <span class="sv-drive__plate"><span class="sv-drive__l">${d.letter}</span><span class="sv-drive__k">${d.kind === "HDD" ? "ЖМД" : d.kind === "NVMe" ? "NVMe" : "ТТН"}</span><span class="sv-drive__model"></span></span>
           <div class="sv-bar2" title="Заполненность диска"><div class="sv-seg"><i></i></div></div>
           <span class="sv-drive__v">${ind(`drv_p_${d.letter}`, 3, 0, "sv-slot--xs")}<span class="sv-unit">%</span></span>
           <span class="sv-drive__v">${ind(`drv_u_${d.letter}`, big(d) ? 2 : 4, big(d) ? 1 : 0, "sv-slot--xs")}<span class="sv-drive__tot">из ${total}</span></span>
@@ -820,6 +855,11 @@
         `<div class="sv-drive sv-drive--rw"><span class="sv-cap">Чтение</span>${ind("rw_r", 4, 0, "sv-slot--xs")}
           <span class="sv-cap">Запись</span>${ind("rw_w", 4, 0, "sv-slot--xs")}<span class="sv-unit">МБ/с</span></div>`
         : '<div class="sv-cap">нет данных</div>';
+        host.querySelectorAll(".sv-drive__plate").forEach((plate, i) => {
+          const d = list[i];
+          plate.querySelector(".sv-drive__model").textContent = d.name || "";
+          plate.title = [d.letter, d.kind, d.name].filter(Boolean).join(" · ");
+        });
       host.classList.toggle("sv-drives--dense", list.length > 3);
       host.querySelectorAll("[data-ind]").forEach(mount);
     }
@@ -905,6 +945,7 @@
     $('[data-mbi="fan"]').title = gfans.length ? `вентиляторы видеокарты: ${gfans.join(", ")} об/мин` : "";
 
     // память
+    setInd("ram_speed", num(m.ram_speed));
     const vramUsed = num(m.vram_used), vramTotal = Number(snap.vram_total_gb) || null;
     const vramPct = vramUsed != null && vramTotal ? (vramUsed / vramTotal) * 100 : num(m.vram_load);
     const ramUsed = num(m.ram_used), ramAvail = num(m.ram_avail);
@@ -955,8 +996,8 @@
     name: "Приборная панель (в работе)",
     description: "Тема в разработке: щит приборов в советском духе со стрелками, счётчиками, самописцами и сигнальными лампами",
     preview: "themes/previews/soviet.jpg",
-    defaults: { case: "enamel", digits: "drum", large_frame: "metal", small_frame: "recessed",
-      core_layout: "cassette", overshoot: true, rec: "paper", paper: "bright", ink: "violet", lamps: true },
+    defaults: { case: "enamel", digits: "drum", large_frame: "metal", small_frame: "recessed", segment_glass: "smoked",
+      core_layout: "cassette", overshoot: true, rec: "paper", rec_frame: true, paper: "bright", ink: "violet", lamps: true },
     sections: [
       { title: "Корпус", items: [
         { key: "case", type: "choice", options: [
@@ -974,6 +1015,8 @@
         { key: "small_frame", type: "choice", label: "Малые табло", options: frameOptions },
       ] },
       { title: "Приборы", items: [
+        { key: "segment_glass", type: "choice", label: "Стекло сегментных шкал", showIf: ["case", "modules"],
+          options: [["smoked", "Дымчатое"], ["clear", "Прозрачное"]] },
         { key: "core_layout", type: "choice", label: "Блок ядер", options: [
           ["cassette", "Кассета"], ["separate", "Отдельные приборы"]] },
         { key: "overshoot", type: "toggle", label: "Стрелки с перелётом",
@@ -984,6 +1027,7 @@
       { title: "Самописцы", items: [
         { key: "rec", type: "choice", label: "Вид", options: [["paper", "Ленточный самописец"], ["scope", "Осциллограф"]],
           hint: "самописец пишет чернилами по бумажной ленте, осциллограф рисует светящимся лучом по экрану трубки" },
+        { key: "rec_frame", type: "toggle", label: "Накладная рамка" },
         { key: "paper", type: "choice", label: "Яркость", options: [["bright", "Светлая"], ["dim", "Тусклая"]],
           hint: "тусклая лента или приглушённый луч не так бросаются в глаза в темноте" },
         { key: "ink", type: "choice", label: "Чернила", vertical: false, hint: "только у самописца: осциллограф светится в цвет цифр — бирюзой у люминесцентных, оранжевым у остальных", options: [
@@ -1004,8 +1048,10 @@
       html.dataset.svDigits = settings.digits;
       html.dataset.svLargeFrame = settings.large_frame;
       html.dataset.svSmallFrame = settings.small_frame;
+      html.dataset.svSegmentGlass = settings.segment_glass;
       html.dataset.svCores = settings.core_layout;
       html.dataset.svRec = settings.rec;
+      html.dataset.svRecFrame = settings.rec_frame;
       if (settings.overshoot) delete html.dataset.svStill; else html.dataset.svStill = "";
       if (built) {
         // лампочки и самописцы перерисуются на следующем снимке, стрелки — сразу

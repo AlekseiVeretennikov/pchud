@@ -1,37 +1,60 @@
 """
-Отчёт для автора: скриншот окна HUD + текст с датчиками, одним .zip на рабочем столе.
+Отчёт для автора: три оформления HUD и данные одного опроса в ZIP на рабочем столе.
 
 Нужен тестерам, у которых нет консоли (в .exe нет окна для вывода --list):
 нажал кнопку «Отчёт» внизу HUD — отправил получившийся архив.
-В отчёт попадают только названия железа и показания датчиков.
 """
 
 from __future__ import annotations
 
 import ctypes
+import hashlib
+import json
 import os
 import platform
 import struct
 import subprocess
+import sys
+import threading
 import time
 import zipfile
 import zlib
 from ctypes import wintypes
+from datetime import datetime
+from functools import lru_cache
 from pathlib import Path
 
 from . import __version__
 from .normalize import DEFAULT_RULES
 
 WINDOW_TITLE = "PC HUD"
+REPORT_THEMES = {"matrix": "matrix.png", "windows": "windows.png", "soviet": "soviet-light.png"}
 
 
 # ── текст ──────────────────────────────────────────────────────────────
 
-def report_lines(manager) -> list[str]:
-    """Тот же состав, что у --list, плюс сводка: что не определилось, ядра, диски."""
-    snap = manager.snapshot()
+@lru_cache(maxsize=1)
+def build_id() -> str:
+    digest = hashlib.sha256()
+    if getattr(sys, "frozen", False):
+        with open(sys.executable, "rb") as exe:
+            for block in iter(lambda: exe.read(1024 * 1024), b""):
+                digest.update(block)
+        return "exe-" + digest.hexdigest()[:16]
+    root = Path(__file__).resolve().parents[1]
+    files = [root / "run_hud.py", root / "config.example.json", *(root / "backend").rglob("*.py"),
+             *(p for p in (root / "web").rglob("*") if p.is_file())]
+    for path in sorted(files):
+        digest.update(path.relative_to(root).as_posix().encode() + b"\0")
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    return "src-" + digest.hexdigest()[:16]
+
+
+def report_lines(snap, raw, theme, case) -> list[str]:
     lines = [
         f"PC HUD {__version__}",
+        f"Сборка: {build_id()}",
+        f"Активная тема: {theme}" + (f", корпус: {case}" if theme == "soviet" else ""),
         f"Windows: {platform.platform()}",
         f"Время: {time.strftime('%Y-%m-%d %H:%M:%S')}",
         f"Источник: {snap['source_display']} ({snap['source']}), RTSS: "
@@ -56,11 +79,16 @@ def report_lines(manager) -> list[str]:
     sleeping = [c.get("id") for c in snap.get("cores", []) if c.get("sleep")]
     lines.append(f"  спят: {sleeping or 'нет'}")
 
+    lines += ["", "Температуры планок ОЗУ (DIMM):"]
+    for dimm in snap.get("dimms") or []:
+        lines.append(f"  DIMM{dimm['slot']}: {dimm['temp']:g} °C")
+    if not snap.get("dimms"):
+        lines.append("  HUD не распознал ни одной температуры планки в этом опросе.")
+
     lines += ["", "Диски:"]
     for d in snap.get("drives") or []:
         lines.append(f"  {d.get('letter')} {d.get('kind')} {d.get('name')}")
 
-    raw = manager.list_raw()
     lines += ["", f"Все датчики ({len(raw)}):"]
     for r in raw:
         key = getattr(r, "key", "") or ""
@@ -137,13 +165,16 @@ def capture_window_png() -> bytes | None:
     old = gdi32.SelectObject(mem, bmp)
     try:
         # 1 = только клиентская часть, 2 = PW_RENDERFULLCONTENT (нужно для WebView2)
-        user32.PrintWindow(hwnd, mem, 3)
+        if not user32.PrintWindow(hwnd, mem, 3):
+            return None
+        gdi32.SelectObject(mem, old)
         info = _BITMAPINFOHEADER()
         info.biSize = ctypes.sizeof(info)
         info.biWidth, info.biHeight = w, -h      # отрицательная высота: строки сверху вниз
         info.biPlanes, info.biBitCount = 1, 32
         pixels = ctypes.create_string_buffer(w * h * 4)
-        gdi32.GetDIBits(mem, bmp, 0, h, pixels, ctypes.byref(info), 0)
+        if gdi32.GetDIBits(mem, bmp, 0, h, pixels, ctypes.byref(info), 0) != h:
+            return None
     finally:
         gdi32.SelectObject(mem, old)
         gdi32.DeleteObject(bmp)
@@ -189,18 +220,54 @@ def _desktop() -> Path:
     return Path.home()
 
 
-def save_report(manager) -> dict:
-    """Собирает архив и показывает его в Проводнике. Возвращает {ok, path | error}."""
+def _theme_png(window, theme, snap, settings, fullscreen) -> bytes | None:
+    ready = threading.Event()
+    result = []
+
+    def finished(value):
+        result.append(value)
+        ready.set()
+
+    args = json.dumps([theme, snap, settings, fullscreen], allow_nan=False)
+    window.evaluate_js(f"showReportTheme(...{args}).catch(() => false)", callback=finished)
+    if ready.wait(10) and result[0] is True:
+        return capture_window_png()
+    return None
+
+
+def save_report(window, snap, raw, config, fullscreen) -> dict:
+    """Сохраняет диагностику и доступные снимки даже при сбое съёмки отдельной темы."""
     try:
-        png = capture_window_png()
-        text = "\n".join(report_lines(manager)) + "\n"
-        name = f"PC-HUD-report-{time.strftime('%Y%m%d-%H%M%S')}.zip"
+        themes = config.get("themes", {})
+        lines = report_lines(snap, raw, config.get("theme"), themes.get("soviet", {}).get("case", "enamel"))
+        pictures = {}
+        lines += ["", "Снимки оформления:"]
+        try:
+            for theme, filename in REPORT_THEMES.items():
+                try:
+                    png = _theme_png(window, theme, snap, themes.get(theme, {}), fullscreen)
+                    if not png:
+                        raise RuntimeError("окно или изображение недоступно")
+                    pictures[filename] = png
+                    lines.append(f"  {filename}: сохранён")
+                except Exception as e:
+                    lines.append(f"  {filename}: ошибка — {e}")
+        finally:
+            if window:
+                try:
+                    window.evaluate_js("document.getElementById('report-preview')?.remove(); true")
+                except Exception:
+                    lines.append("  Окно закрылось или перестало отвечать во время съёмки.")
+        name = f"PC-HUD-report-{datetime.now():%Y%m%d-%H%M%S-%f}.zip"
         target = _desktop() / name
-        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("report.txt", text.encode("utf-8-sig"))  # BOM — чтобы Блокнот не путал кодировку
-            if png:
-                z.writestr("screenshot.png", png)
-        subprocess.Popen(f'explorer /select,"{target}"')
-        return {"ok": True, "path": str(target), "screenshot": bool(png)}
+        with zipfile.ZipFile(target, "x", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("report.txt", ("\n".join(lines) + "\n").encode("utf-8-sig"))
+            for filename, png in pictures.items():
+                z.writestr(filename, png, compress_type=zipfile.ZIP_STORED)
+        try:
+            subprocess.Popen(f'explorer /select,"{target}"')
+        except OSError:
+            pass
+        return {"ok": True, "path": str(target), "screenshot": bool(pictures), "screenshots": len(pictures)}
     except Exception as e:  # отчёт не должен ронять HUD
         return {"ok": False, "error": f"{type(e).__name__}: {e}"}

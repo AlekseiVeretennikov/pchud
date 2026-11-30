@@ -177,6 +177,10 @@ class SourceManager:
         self._select(self._preferred)
 
     def snapshot(self) -> dict:
+        snap, _ = self.snapshot_with_readings()
+        return snap
+
+    def snapshot_with_readings(self) -> tuple[dict, list]:
         self._retry_real_source()
         readings = self._read_active()
         metrics = normalize(readings, self.overrides)
@@ -320,7 +324,7 @@ class SourceManager:
             "cores": cores,
             "core_groups": groups,
             "sensor_count": len(readings),   # для заставки при запуске
-        }
+        }, readings
 
     def list_raw(self) -> list:
         """Для режима --list: все сырые датчики, чтобы пользователь нашёл нужные строки."""

@@ -12,6 +12,9 @@ html[data-theme="soviet"] {
   --sv-case: #56635b; --sv-case-hi: #6c7a71;
   --sv-plate: #d9d4c3; --sv-plate-ink: #1b1b17;
   --sv-face: #ece4cc; --sv-face-ink: #1a1813; --sv-red: #b3261e;
+  --sv-metal-finish: linear-gradient(145deg, #c1c0b5, #999b93 23%, #82857e 46%, #555952 77%, #666961);
+  --sv-metal-edge: inset 0 1px 0 #e0dfd4, inset 1px 0 0 #b3b5ab, inset 0 -1px 0 #41453e,
+                   0 0 0 1px #33352f, 0 2px 2px rgb(0 0 0 / 55%);
   --sv-label: #e9e4d4; --sv-dim: #b7bfb6;
   /* общие переменные — для панели настроек, галереи и подсказок */
   --bg: #56635b; --panel: #2c332e; --panel-2: #252b27; --line: #4a554d;
@@ -199,27 +202,44 @@ html[data-theme="soviet"][data-sv-case="modules"] .sv-mini { gap: 4px; }
 .sv-unit--lg { font-size: 16px; }
 
 /* ── главные приборы ── */
-.sv-meters { display: flex; align-items: center; gap: 14px; padding: 0 2px; flex: none; }
-.sv-mcol { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.sv-meters { display: grid; grid-template-columns: minmax(0, 208px) minmax(0, 458px) max-content;
+  justify-content: center; gap: 6px clamp(8px, 0.8vw, 16px); padding: 0 2px; flex: none; }
+/* Корпуса занимают общий ряд, подпись круглого термометра — следующий. */
+.sv-meters > .sv-mcol { grid-area: 1 / 1 / span 2; display: grid; grid-template-rows: subgrid; justify-items: center; }
+.sv-meter-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: center; gap: 10px; padding: 8px; }
+.sv-meter-pair, .sv-readouts {
+  grid-row: 1;
+  background: color-mix(in srgb, var(--sv-core-enamel, var(--sv-case)) 93%, #676761);
+  border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgb(255 255 240 / 28%), inset 0 -1px 0 rgb(0 0 0 / 35%),
+              0 0 0 1px rgb(0 0 0 / 54%), 0 2px 2px rgb(0 0 0 / 25%);
+}
+.sv-mcol { min-width: 0; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.sv-mcol > [data-gauge] { width: 100%; }
+.sv-mcol > [data-gauge] > div > svg { width: 100%; height: auto; }
 .sv-bezel { border-radius: 50%; padding: 6px;
-  background: linear-gradient(145deg, #3a3a36, #0c0c0b);
-  box-shadow: 0 3px 8px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.15); }
+  background: linear-gradient(145deg, #696862, #403f3a 25%, #242320 62%, #161614);
+  box-shadow: inset 0 1px 1px #85847b, inset 0 -2px 2px #10100f,
+              0 0 0 1px #161614, 1px 3px 5px rgb(0 0 0 / 58%); }
 .sv-rbezel { border-radius: 5px; padding: 6px;
   background: linear-gradient(160deg, #3a3a36, #0c0c0b);
   box-shadow: 0 3px 8px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.15); }
 .sv svg { display: block; }
 .sv-face { fill: var(--sv-face); }
 .sv-zone { stroke: var(--sv-red); }
-.sv-mirror { stroke: #b9b6aa; }
+.sv-mirror { stroke: url(#sv-mirror-metal); }
 .sv-tick { stroke: var(--sv-face-ink); }
 .sv-num { fill: var(--sv-face-ink); font-family: var(--sans); font-weight: 700; text-anchor: middle; }
 .sv-num--light { fill: #ece4cc; }
 .sv-mark { fill: #8d8a80; font-family: var(--sans); font-size: 11px; }
-.sv-needle { filter: drop-shadow(1.5px 2.5px 1.5px rgba(0,0,0,0.35)); }
+.sv-pointer-shadow { filter: drop-shadow(2.5px 3px 1.6px rgb(42 33 21 / 48%)); }
 .sv-needle__body { stroke: #141210; stroke-linecap: round; }
 .sv-needle__tip { stroke: var(--sv-red); stroke-linecap: round; }
 .sv-glass { fill: url(#sv-glass); }
-.sv-readouts { display: flex; flex-direction: column; gap: 12px; margin-left: auto; padding-right: 4px; }
+.sv-readouts { width: 182px; padding: 6px 12px; display: grid; grid-template-rows: repeat(2, 1fr); }
+.sv-readouts .sv-readout { justify-content: center; }
+.sv-readouts .sv-readout + .sv-readout { border-top: 1px solid rgb(0 0 0 / 32%); }
+.sv-readouts .sv-readout > div { display: flex; align-items: center; white-space: nowrap; }
 .sv-readout { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 
 /* ── барабанный счётчик: высота окна задаётся размером шрифта ── */
@@ -274,9 +294,8 @@ html[data-theme="soviet"][data-sv-case="modules"] .sv-mini { gap: 4px; }
 html[data-sv-large-frame="metal"] .sv-slot:is(.sv-slot--lg, .sv-slot--xl),
 html[data-sv-small-frame="metal"] :is(.sv-slot:not(.sv-slot--lg, .sv-slot--xl), .clock) {
   --rim-width: calc(var(--cut-depth) + 1px);
-  --metal-finish: linear-gradient(145deg, #c1c0b5, #999b93 23%, #82857e 46%, #555952 77%, #666961);
-  --metal-edge: inset 0 1px 0 #e0dfd4, inset 1px 0 0 #b3b5ab, inset 0 -1px 0 #41453e,
-                0 0 0 1px #33352f, 0 2px 2px rgb(0 0 0 / 55%);
+  --metal-finish: var(--sv-metal-finish);
+  --metal-edge: var(--sv-metal-edge);
 }
 
 /* газоразрядные лампы (как ИН-14): оранжевая цифра светится за сеткой в стеклянной колбе */
@@ -303,13 +322,13 @@ html[data-sv-small-frame="metal"] :is(.sv-slot:not(.sv-slot--lg, .sv-slot--xl), 
   box-shadow: inset 0 0 0 1px #000, inset 0 0 0.6em rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.12); }
 .sv-vfd { position: relative; width: 0.72em; height: 1.02em; }
 .sv-vfd svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; }
-.sv-vfd__ghost { pointer-events: none; }
-.sv-vfd__ghost rect { opacity: 0; }
-.sv-vfd__ghost circle { display: none; }
-.sv-vfd rect, .sv-vfd circle { fill: #15302a; }
-.sv-vfd__live rect, .sv-vfd__live circle { transition: fill 0.08s ease-out; }
-.sv-vfd rect.on, .sv-vfd circle.on { fill: #6ff0d2; filter: drop-shadow(0 0 2.5px #38e1c4); }
-.sv-ind--vfd.sv-ind--off .sv-vfd__live rect.on { fill: #2b5a50; filter: none; }
+.sv-vfd__base, .sv-vfd__live circle { fill: #15302a; }
+.sv-vfd__base circle { display: none; }
+.sv-vfd__live rect { opacity: 0; transition: opacity 110ms ease-out;
+  fill: var(--vfd-ink, #6ff0d2); filter: var(--vfd-glow, drop-shadow(0 0 2.5px #38e1c4)); }
+.sv-vfd__live rect.on { opacity: 1; transition-duration: 55ms; }
+.sv-vfd__live circle.on { fill: #6ff0d2; filter: drop-shadow(0 0 2.5px #38e1c4); }
+.sv-ind--vfd.sv-ind--off { --vfd-ink: #2b5a50; --vfd-glow: none; }
 
 /* ── ядра: профильные шкалы ── */
 .sv-cores { display: flex; flex-direction: column; gap: 6px; flex: 1; min-height: 0; }
@@ -379,23 +398,21 @@ html[data-sv-still] .sv-edge__ptr { transition: bottom 0.95s cubic-bezier(0.22, 
 
 /* температура ядра: вертикальный газоразрядный столбик рядом со шкалой, цвет — как у шкал накопителей */
 .sv-vbar { position: relative; width: 12px; border-radius: 2px; flex: none;
-  --on: #ff7a2a; --on-hi: #ffc08a; --glow: rgba(255,110,30,0.75); --off: rgba(130,110,100,0.3);
+  --direction: to top;
   background:
     repeating-linear-gradient(to top, var(--off) 0 2px, transparent 2px 4px) 2px 3px / 8px calc(100% - 6px) no-repeat,
     linear-gradient(90deg, rgba(255,255,255,0.07), rgba(0,0,0,0.25)), #1e1612;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,0.1), inset 0 1px 3px rgba(0,0,0,0.7); }
-html[data-sv-digits="vfd"] .sv-vbar { --on: #4fe6c6; --on-hi: #c8fff0; --glow: rgba(56,225,196,0.7); --off: rgba(90,140,130,0.25);
+html[data-sv-digits="vfd"] .sv-vbar {
   background:
     repeating-linear-gradient(to top, var(--off) 0 2px, transparent 2px 4px) 2px 3px / 8px calc(100% - 6px) no-repeat,
     linear-gradient(90deg, rgba(255,255,255,0.06), rgba(0,0,0,0.25)), #0d1614; }
-.sv-vbar i { position: absolute; left: 2px; width: 8px; bottom: 3px; height: 0; transition: height 0.5s ease-out;
-  background: repeating-linear-gradient(to top, var(--on) 0 2px, transparent 2px 4px);
-  filter: drop-shadow(0 0 2px var(--glow)) drop-shadow(0 0 4px var(--glow)); }
+.sv-vbar i { position: absolute; left: 2px; width: 8px; bottom: 3px; height: 0; transition: height 0.5s ease-out; }
 .sv-edge--sleep .sv-vbar i { opacity: 0.4; }
 .sv-slot--core { font-size: 13px; }
 .sv-edge--sleep .sv-slot--core { opacity: 0.55; }
 .sv-slot--hot .sv-drum__col, .sv-slot--hot .sv-nix b { color: #ff9f94; }
-.sv-slot--hot .sv-vfd rect.on { fill: #ff8a7a; filter: drop-shadow(0 0 2.5px #ff5a4a); }
+.sv-slot--hot { --vfd-ink: #ff8a7a; --vfd-glow: drop-shadow(0 0 2.5px #ff5a4a); }
 
 /* Плата и охлаждение: таблички слева, подписи и окна стоят на общих осях. */
 .sv-board { display: grid; flex: 1; min-height: 0; align-content: start; container: board / size; }
@@ -415,19 +432,34 @@ html[data-sv-digits="vfd"] .sv-vbar { --on: #4fe6c6; --on-hi: #c8fff0; --glow: r
 .sv-rec__head .sv-lamp { flex: none; }
 .sv-rec__head .sv-slot { margin-left: auto; }
 .sv-rec__head .sv-unit { font-size: 13px; color: var(--sv-dim); margin-left: 2px; }
-.sv-rec__win { position: relative; flex: 1; min-height: 40px; border-radius: 3px; background: #0c0c0b;
-  box-shadow: inset 0 1px 3px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.1); }
-.sv-rec__win canvas { position: absolute; left: 4px; top: 4px; width: calc(100% - 8px); height: calc(100% - 8px); display: block; }
-/* осциллограф: трубка в чёрной резиновой окантовке, экран со скруглёнными углами */
-html[data-sv-rec="scope"] .sv-rec__win { background: #16181a; border-radius: 6px;
-  box-shadow: inset 0 0 0 1px rgba(0,0,0,0.9), inset 0 2px 4px rgba(0,0,0,0.9), 0 1px 0 rgba(255,255,255,0.12); }
-html[data-sv-rec="scope"] .sv-rec__win canvas { border-radius: 5px; }
+.sv-rec__win { --inset: 4px; --aperture: 1px;
+  position: relative; flex: 1; min-height: 40px; border-radius: 4px;
+  background: linear-gradient(155deg, #69665c, #373630 35%, #282823 72%, #45443d);
+  box-shadow: inset 0 1px 0 #817d70, inset 0 -1px 0 #171714, 0 0 0 1px #24231f, 0 2px 3px #0005; }
+.sv-rec__win canvas, .sv-rec__win::after { position: absolute; inset: var(--inset); border-radius: var(--aperture); }
+html[data-sv-rec-frame="true"] .sv-rec__win::before {
+  content: ""; position: absolute; inset: 0; border: 3px solid transparent; border-radius: inherit;
+  background: linear-gradient(#171815, #10110f) padding-box, var(--sv-metal-finish) border-box;
+  box-shadow: var(--sv-metal-edge); pointer-events: none; }
+.sv-rec__win canvas { width: calc(100% - 2 * var(--inset)); height: calc(100% - 2 * var(--inset)); display: block; }
+.sv-rec__win::after { content: ""; pointer-events: none;
+  background: linear-gradient(90deg, #271d13a1, #79634440 3px, #fff6d836 6px, transparent 13px),
+              linear-gradient(#30271730, transparent 6px, transparent 92%, #35291a22);
+  box-shadow: inset 0 0 0 1px #231f1747; }
+html[data-sv-rec="scope"] .sv-rec__win { --aperture: 5px; border-radius: 6px; background: #16181a;
+  box-shadow: inset 0 0 0 1px #000e, inset 0 2px 4px #000e, 0 1px 0 #ffffff20; }
+html[data-sv-rec="scope"] .sv-rec__win::after {
+  background: radial-gradient(ellipse at 50% 52%, transparent 58%, #01040338 85%, #010403a6 110%),
+              radial-gradient(ellipse at 32% -12%, #d8e8d21a, transparent 53%);
+  box-shadow: inset 1px 2px 3px #030403c7, inset -1px -1px 1px #c5cfba45; }
 .sv-rec__sub { font-size: 13px; color: var(--sv-dim); letter-spacing: 0.03em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 16px; }
 
 /* ── память ── */
 .sv-mems { display: flex; flex-direction: column; gap: 10px; flex: none; }
+.sv-ram-speed { order: 1; text-transform: none; }
+.sv-ram-speed .sv-cap { font-size: 12px; }
 /* колонки одной ширины во всех строках памяти — окошки стоят друг под другом */
-.sv-memrow { display: grid; grid-template-columns: 72px minmax(0, 1fr) 78px 138px 128px; gap: 12px; align-items: center; }
+.sv-memrow { display: grid; grid-template-columns: var(--mem-label-width, 72px) minmax(0, 1fr) 78px 138px 128px; gap: 12px; align-items: center; }
 .sv-memrow .sv-plate { justify-self: start; }
 /* Таблички строк памяти привязаны к самим шкалам. */
 .sv-mems .sv-memrow > .sv-plate { align-self: start; margin-top: 12px; }
@@ -442,7 +474,31 @@ html[data-sv-rec="scope"] .sv-rec__win canvas { border-radius: 5px; }
     repeating-linear-gradient(to right, rgba(233,228,212,0.55) 0 1px, transparent 1px 10%) 0 0 / 100% 2px no-repeat,
     repeating-linear-gradient(to right, rgba(233,228,212,0.85) 0 1.5px, transparent 1.5px 25%) 0 0 / calc(100% + 1.5px) 4px no-repeat; }
 .sv-ticknums { display: flex; justify-content: space-between; margin: 1px 2px 0; font-size: 10px; line-height: 12px; color: var(--sv-dim); }
-.sv-dimms { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: 12px; }
+
+/* Щелевые индикаторы светлого корпуса. Четверть шкалы содержит целое число
+   сегментов с шагом 4px, поэтому риски совпадают с концом заполнения. */
+html[data-sv-case="modules"] .sv-memrow__bar {
+  --track-width: round(down, calc(100% - 12px), 16px);
+}
+html[data-sv-case="modules"] .sv-memrow__bar .sv-bar2 {
+  box-sizing: border-box; width: calc(var(--track-width) + 12px);
+}
+html[data-sv-case="modules"] .sv-ticks {
+  width: var(--track-width);
+  background: repeating-linear-gradient(90deg, #655f53 0 1px, transparent 1px 5%) left top / 100% 2px no-repeat;
+}
+html[data-sv-case="modules"] .sv-ticknums {
+  width: var(--track-width); margin-inline: 6px;
+  display: grid; grid-template-columns: repeat(4, 1fr) 0;
+}
+html[data-sv-case="modules"] .sv-ticknums span {
+  position: relative; justify-self: start; transform: translateX(-50%);
+}
+html[data-sv-case="modules"] .sv-ticknums span::before {
+  content: ""; position: absolute; bottom: calc(100% + 1px); left: 50%;
+  width: 1px; height: 4px; background: currentColor;
+}
+.sv-dimms { display: grid; grid-template-columns: var(--mem-label-width, 72px) minmax(0, 1fr) auto; column-gap: 12px; }
 .sv-dimms:empty { display: none; }
 .sv-dimmhead, .sv-dimmline { grid-column: 1 / -1; align-items: center; }
 .sv-dimmhead { display: flex; justify-content: space-between; margin-bottom: 3px; }
@@ -452,6 +508,47 @@ html[data-sv-small-frame="metal"] .sv-dimmline { padding-block: 3px; }
 .sv-dimmline .sv-bar2 { padding: 3px 6px; flex-direction: row; }
 .sv-seg--dimm { height: 7px; flex: 1; }
 .sv-dimmscale { grid-column: 2; }
+.sv-dimmscale > div { position: relative; height: 17px; margin: 2px 6px 0; }
+.sv-dimmscale span { position: absolute; transform: translateX(-50%); padding-top: 5px;
+  color: var(--sv-dim); font-size: 10px; line-height: 12px; }
+.sv-dimmscale span::before { content: ""; position: absolute; top: 0; left: 50%; width: 1px;
+  height: 4px; background: currentColor; opacity: .7; }
+.sv-dimmscale span:empty::before { height: 2px; opacity: .45; }
+
+/* Съёмные модули светлого корпуса имеют одинаковую отделку и монтажный обод. */
+html[data-sv-case="modules"] :is(.sv-mems, .sv-dimms) {
+  --mem-label-width: 62px;
+  margin-block: -3px;
+}
+html[data-sv-case="modules"] :is(.sv-mems, .sv-dimms, .sv-board__module) {
+  padding: 4px 8px 2px;
+}
+html[data-sv-case="modules"] .sv-strip {
+  /* Рамка занимает по 2px существующего поля вокруг приборов. */
+  padding: 4px 4px 3px;
+}
+html[data-sv-case="modules"][data-sv-cores="separate"] .sv-strip { padding-bottom: 8px; }
+html[data-sv-case="modules"][data-sv-small-frame="metal"] .sv-ccd__t .sv-slot {
+  /* Накладной обод и его нижняя тень выходят за границы самого табло. */
+  margin: 2px 3px 5px 0;
+}
+html[data-sv-case="modules"] .sv-meter-pair { padding: 6px; }
+html[data-sv-case="modules"] .sv-readouts { padding: 4px 10px; }
+html[data-sv-case="modules"] :is(.sv-mems, .sv-dimms, .sv-board__module, .sv-strip, .sv-meter-pair, .sv-readouts) {
+  border: 2px solid transparent; border-radius: 4px;
+  background: linear-gradient(178deg, #d4d0c4, var(--sv-core-enamel) 45%, #bdb9ae) padding-box,
+              var(--sv-metal-finish) border-box;
+  box-shadow: var(--sv-metal-edge);
+}
+html[data-sv-case="modules"] .sv-mbrow { padding-inline: 0; }
+html[data-sv-case="modules"] .sv-mbrow + .sv-mbrow {
+  border-top-color: rgb(62 60 52 / 28%); box-shadow: inset 0 1px rgb(255 251 234 / 30%);
+}
+html[data-sv-case="modules"] .sv-mems { gap: 6px; margin-bottom: 0; }
+html[data-sv-case="modules"] .sv-dimmhead {
+  padding-bottom: 2px;
+  box-shadow: 0 1px 0 rgb(62 60 52 / 28%), 0 2px 0 rgb(255 251 234 / 30%);
+}
 
 /* На невысоком щите подпись и табло платы помещаются в одну строку.
    Освобождённая высота достаётся планкам. */
@@ -466,6 +563,8 @@ html[data-sv-small-frame="metal"] .sv-dimmline { padding-block: 3px; }
 .sv-drives { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; justify-content: center; }
 .sv-drive { display: grid; grid-template-columns: 26px 38px minmax(0, 1fr) auto 128px auto; gap: 10px; align-items: center; font-size: 15px; }
 .sv-drive__l { letter-spacing: 0.06em; font-weight: 700; }
+.sv-drive__plate { display: contents; }
+.sv-drive__model { display: none; }
 .sv-drive__k { font-size: 12px; color: var(--sv-dim); letter-spacing: 0.06em; }
 .sv-drive__v { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .sv-drive__v .sv-unit { margin-left: 0; font-size: 12px; color: var(--sv-dim); }
@@ -475,21 +574,87 @@ html[data-sv-small-frame="metal"] .sv-dimmline { padding-block: 3px; }
 .sv-drive--rw .sv-unit { margin-left: 0; font-size: 12px; color: var(--sv-dim); }
 .sv-drives--dense { gap: 4px; }
 .sv-drives--dense .sv-seg { height: 8px; }
+html[data-sv-case="modules"] .sv-drives {
+  display: grid; grid-template-columns: clamp(110px, 27%, 190px) minmax(28px, 1fr) repeat(3, max-content);
+  grid-auto-rows: max-content; align-content: safe center; justify-content: stretch;
+  gap: 6px 8px; padding: 3px; overflow-y: auto;
+}
+html[data-sv-case="modules"] .sv-drive { grid-column: 1 / -1; }
+html[data-sv-case="modules"] .sv-drive[data-letter] { grid-template-columns: subgrid; column-gap: inherit; }
+html[data-sv-case="modules"] .sv-drive__plate {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 4px;
+  padding: 2px 6px; border-radius: 2px; line-height: 14px;
+  background: linear-gradient(175deg, #f2eee2, var(--sv-plate)); color: var(--sv-plate-ink);
+  box-shadow: 0 1px 0 #615e54, inset 0 0 0 1px #8e8a7d;
+}
+html[data-sv-case="modules"] .sv-drive__plate :is(.sv-drive__l, .sv-drive__model) {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+html[data-sv-case="modules"] .sv-drive__model:not(:empty) { display: block; grid-column: 1 / -1; font-size: 12px; }
+html[data-sv-case="modules"] .sv-drives--dense { row-gap: 4px; }
+html[data-sv-case="modules"] .sv-drives--dense .sv-drive__plate {
+  grid-template-columns: fit-content(7ch) auto minmax(0, 1fr);
+}
+html[data-sv-case="modules"] .sv-drives--dense .sv-drive__model:not(:empty) { grid-column: auto; }
 .sv-slot--xs { font-size: 13px; }
 
 /* плоский газоразрядный шкальный индикатор (как ИН-26): тёмное стекло,
    штрихи светятся до уровня, погашенные видны тускло; у люминесцентных цифр — бирюзовый */
-.sv-bar2 { --on: #ff7a2a; --on-hi: #ffc08a; --glow: rgba(255,110,30,0.75); --off: rgba(130,110,100,0.3);
+.sv-vbar, .sv-bar2 {
+  --on: #ff9a38; --on-hi: #ffd195; --glow: rgba(255,139,35,0.7); --off: rgba(130,110,100,0.3);
+}
+html[data-sv-digits="vfd"] :is(.sv-vbar, .sv-bar2) {
+  --on: #4fe6c6; --on-hi: #c8fff0; --glow: rgba(56,225,196,0.7); --off: rgba(90,140,130,0.25);
+}
+.sv-bar2 { --direction: to right;
   display: flex; flex-direction: column; gap: 3px; padding: 4px 6px; border-radius: 3px; min-width: 0;
   background: linear-gradient(180deg, rgba(255,255,255,0.07), rgba(0,0,0,0.25)), #1e1612;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,0.1), inset 0 1px 3px rgba(0,0,0,0.7), 0 1px 0 rgba(255,255,255,0.08); }
-html[data-sv-digits="vfd"] .sv-bar2 { --on: #4fe6c6; --on-hi: #c8fff0; --glow: rgba(56,225,196,0.7); --off: rgba(90,140,130,0.25);
+html[data-sv-digits="vfd"] .sv-bar2 {
   background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(0,0,0,0.25)), #0d1614; }
+
+/* Дымчатое стекло поверх светящихся шкал и люминесцентных табло.
+   У табло внутри термометра уже есть общее стекло циферблата. */
+html[data-sv-case="modules"] :is(.sv-bar2, .sv-vbar) {
+  position: relative; border-radius: 2px;
+  box-shadow: 0 0 0 1px #4f4d44, 0 1px 0 1px #ede8da, inset 0 2px 3px #070806;
+}
+html[data-sv-case="modules"] .sv-vbar { --glass-direction: to right; }
+html[data-sv-case="modules"] :is(.sv-bar2, .sv-vbar)::after {
+  content: ""; position: absolute; inset: 1px; border-radius: 1px; pointer-events: none;
+  box-shadow: inset 1px 0 2px #08090880, inset -1px -1px 1px #a4aba233;
+}
+html[data-sv-case="modules"] :is(.sv-bar2, .sv-vbar)::after,
+html[data-sv-case="modules"][data-sv-digits="vfd"] .sv-slot:not(.sv-slot--dial)::after {
+  background: linear-gradient(var(--glass-direction, to bottom), #05060466, #67716c30 24%, transparent 49%, #090c0b14);
+}
+html[data-sv-case="modules"][data-sv-segment-glass="clear"] :is(.sv-bar2, .sv-vbar) {
+  --off: #52554a;
+  --segment-filter: drop-shadow(1px 1px 1px #090b08);
+  --glass-bed: linear-gradient(var(--glass-direction, to bottom), #141814, #242821 40%, #2f3229);
+  background: var(--glass-bed);
+  box-shadow: 0 0 0 1px #4b4d44, 0 1px 0 1px #eee9db, inset 1px 3px 3px #060705;
+}
+html[data-sv-case="modules"][data-sv-segment-glass="clear"] .sv-vbar {
+  background: repeating-linear-gradient(to top, var(--off) 0 2px, transparent 2px 4px)
+              2px 3px / 8px calc(100% - 6px) no-repeat, var(--glass-bed);
+}
+html[data-sv-case="modules"][data-sv-segment-glass="clear"] :is(.sv-bar2, .sv-vbar)::after {
+  background: linear-gradient(170deg, transparent 64%, #edeedb16 64.5%, transparent 83%);
+  box-shadow: inset 0 1px #d6d7c964, inset -1px -1px #9b9f8d74;
+}
 .sv-seg { position: relative; height: 9px;
   background: repeating-linear-gradient(to right, var(--off) 0 2px, transparent 2px 4px); }
-.sv-seg i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; transition: width 0.5s ease-out;
-  background: repeating-linear-gradient(to right, var(--on-hi) 0 0.7px, var(--on) 0.7px 2px, transparent 2px 4px);
-  filter: drop-shadow(0 0 2px var(--glow)) drop-shadow(0 0 4px var(--glow)); }
+.sv-seg i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; transition: width 0.5s ease-out; }
+:is(.sv-vbar, .sv-seg) i::before, :is(.sv-vbar, .sv-seg) i::after {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(var(--direction), var(--on-hi) 0 0.7px, var(--on) 0.7px 2px, transparent 2px 4px);
+  filter: var(--segment-filter, drop-shadow(0 0 2px var(--glow)) drop-shadow(0 0 4px var(--glow))); }
+:is(.sv-vbar, .sv-seg) i::after { --on: #ff3346; --on-hi: #ffacaf; --glow: rgba(255,35,58,0.8); }
+.sv-seg i::before { max-width: var(--red-start); }
+.sv-seg i::after { left: min(100%, var(--red-start)); }
+.sv-vbar i::before { top: auto; height: min(100%, var(--red-start)); }
+.sv-vbar i::after { bottom: min(100%, var(--red-start)); }
 
 /* ── кадры ── */
 .sv-fps { display: flex; gap: 18px; align-items: flex-end; flex: none; }
