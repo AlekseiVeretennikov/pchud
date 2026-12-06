@@ -301,6 +301,8 @@ body.boot-pending .hud { opacity: 0; }
 }
 
 /* ── галерея тем (themes/gallery.js) ── */
+#theme-curtain { display: none; position: fixed; inset: 0; z-index: 1000; background: #0a0e14; }
+html[data-theme-curtain] #theme-curtain { display: block; }
 .gallery {
   position: fixed; inset: 0; z-index: 45;
   display: flex; align-items: center; justify-content: center;

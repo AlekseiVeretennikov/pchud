@@ -120,6 +120,17 @@ def _deep_merge(base: dict, changes: dict) -> dict:
     return out
 
 
+def _legacy_segment_color(options: dict) -> str:
+    return "turquoise" if options.get("digits") == "vfd" else "amber"
+
+
+def _migrate_case(config: dict) -> None:
+    themes = config.get("themes")
+    soviet = themes.get("soviet") if isinstance(themes, dict) else None
+    if isinstance(soviet, dict) and soviet.get("case") == "enamel":
+        soviet["case"] = "modules"
+
+
 def load_config() -> dict:
     cfg = json.loads(json.dumps(DEFAULT_CONFIG))  # deep copy
     if CONFIG_PATH.exists():
@@ -141,6 +152,10 @@ def load_config() -> dict:
                 legacy.setdefault("name_noise", False)
             for k, v in legacy.items():
                 matrix.setdefault(k, v)
+            soviet = cfg["themes"].get("soviet")
+            if isinstance(soviet, dict):
+                soviet.setdefault("segment_color", _legacy_segment_color(soviet))
+            _migrate_case(cfg)
             # «fullscreen» в config.json раньше означал то же, что теперь start_fullscreen
             if user.get("fullscreen") is True and "start_fullscreen" not in user:
                 cfg["start_fullscreen"] = True
@@ -157,9 +172,15 @@ def save_config_keys(changes: dict) -> None:
         data = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))   # ValueError, если файл битый
         if not isinstance(data, dict):
             raise ValueError("config.json не является объектом JSON")
-    data = _deep_merge(data, changes)
+    updated = _deep_merge(data, changes)
+    _migrate_case(updated)
+    if "digits" in changes.get("themes", {}).get("soviet", {}):
+        # При первой смене цифр после обновления сохраняем прежний цвет шкал.
+        old_themes = data.get("themes")
+        old = old_themes.get("soviet") if isinstance(old_themes, dict) else None
+        updated["themes"]["soviet"].setdefault("segment_color", _legacy_segment_color(old if isinstance(old, dict) else {}))
     tmp = CONFIG_PATH.with_name(CONFIG_PATH.name + ".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(updated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, CONFIG_PATH)                                       # атомарно: файл не останется наполовину записанным
 
 

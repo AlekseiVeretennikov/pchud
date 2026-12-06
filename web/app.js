@@ -790,6 +790,7 @@ async function pollLoop(intervalMs) {
     updateClock();
   };
   await tick();
+  window.HudGallery.reveal();
   setInterval(tick, intervalMs);
 }
 
@@ -931,7 +932,7 @@ async function startEffects() {
   activeTheme = theme;
   const settings = window.HudThemes.settingsFor(theme, (config.themes || {})[theme.id]);
   document.documentElement.dataset.theme = theme.id;
-  theme.start(settings, { version: config.version });
+  theme.start(settings, { version: config.version, themeSwitch: window.HudGallery.arrived });
   window.HudSettings.init(config, theme, settings);   // строит панель и применяет настройки темы
   window.HudGallery.init();                           // кнопка «Темы»: выбор темы
   setupFullscreen(config.fullscreen);

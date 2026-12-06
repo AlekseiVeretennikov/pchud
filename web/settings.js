@@ -81,6 +81,7 @@
   let general = {};            // общие → корень config.json
   let panel, statusEl, saveTimer = 0;
   let pendingTheme = {}, pendingGeneral = {};
+  let saving = Promise.resolve();
 
   // где лежит значение пункта: у темы или в общих
   const store = (scope) => (scope === "theme" ? themeSettings : general);
@@ -120,15 +121,24 @@
     catch (e) { return { ok: false, error: String(e) }; }
   }
 
-  async function save() {
+  function save(extra = {}) {
     clearTimeout(saveTimer);
-    const changes = { ...pendingGeneral };
-    if (Object.keys(pendingTheme).length) changes.themes = { [theme.id]: { ...pendingTheme } };
-    pendingTheme = {}; pendingGeneral = {};
-    if (!Object.keys(changes).length) return { ok: true };
-    const res = await send(changes);
-    setStatus(res.ok ? "сохранено" : `не сохранено: ${res.error}`, !res.ok);
-    return res;
+    // Дожидаемся предыдущей записи перед сменой темы и перезагрузкой окна.
+    saving = saving.then(async () => {
+      const local = pendingTheme, common = pendingGeneral;
+      const changes = { ...common, ...extra };
+      if (Object.keys(local).length) changes.themes = { [theme.id]: local };
+      if (!Object.keys(changes).length) return { ok: true };
+      pendingTheme = {}; pendingGeneral = {};
+      const res = await send(changes);
+      if (!res.ok) {
+        pendingTheme = { ...local, ...pendingTheme };
+        pendingGeneral = { ...common, ...pendingGeneral };
+      }
+      setStatus(res.ok ? "сохранено" : `не сохранено: ${res.error}`, !res.ok);
+      return res;
+    });
+    return saving;
   }
 
   function setStatus(text, error = false) {
@@ -277,6 +287,11 @@
       wrap.append(input, out);
       row.append(wrap);
     } else if (item.type === "color") {
+      if (item.inline) {
+        const picker = colorPicker(values()[item.key], (hex) => change(scope, item.key, hex));
+        row.append(picker.el);
+        return row;
+      }
       // кнопка «● #B06CFF» раскрывает под собой встроенную палитру (colorPicker ниже)
       const btn = el("button", "settings__color");
       btn.type = "button";
@@ -373,6 +388,7 @@
 
   window.HudSettings = {
     hide: () => { if (panel) hide(); },
+    saveForTheme: (id) => save({ theme: id }),
     // cfg — ответ get_config; activeTheme и её настройки уже выбрал app.js
     init(cfg, activeTheme, settings) {
       if (panel) return;

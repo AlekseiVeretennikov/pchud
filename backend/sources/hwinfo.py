@@ -118,6 +118,7 @@ class Reading:
     unit: str
     kind: str
     key: str = ""
+    original_label: str = ""
 
 
 def _decode(raw: bytes) -> str:
@@ -282,6 +283,7 @@ class HwinfoSource:
                         unit=r["unit"],
                         kind=r["type"],
                         key=r["key"],
+                        original_label=r["original_label"],
                     )
                 )
         return out
@@ -340,11 +342,13 @@ class HwinfoSource:
             el = _struct_from_slice(
                 HWiNFOReadingElement, bytes(mm[off : off + header.dwSizeOfReadingElement])
             )
+            original_label = _decode(el.szLabelOrig)
             reading = {
                 "key": f"{el.dwSensorIndex}:{el.dwReadingID}",
                 "reading_id": el.dwReadingID,
                 "type": READING_TYPE_NAMES.get(el.tReading, "other"),
-                "label": _decode(el.szLabelUser) or _decode(el.szLabelOrig),
+                "label": _decode(el.szLabelUser) or original_label,
+                "original_label": original_label,
                 "unit": _decode(el.szUnit),
                 "value": float(el.Value),
                 "min": float(el.ValueMin),

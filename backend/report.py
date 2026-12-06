@@ -239,7 +239,7 @@ def save_report(window, snap, raw, config, fullscreen) -> dict:
     """Сохраняет диагностику и доступные снимки даже при сбое съёмки отдельной темы."""
     try:
         themes = config.get("themes", {})
-        lines = report_lines(snap, raw, config.get("theme"), themes.get("soviet", {}).get("case", "enamel"))
+        lines = report_lines(snap, raw, config.get("theme"), themes.get("soviet", {}).get("case", "modules"))
         pictures = {}
         lines += ["", "Снимки оформления:"]
         try:

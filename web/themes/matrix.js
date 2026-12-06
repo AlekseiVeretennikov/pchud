@@ -136,7 +136,7 @@
     ],
 
     start(settings, ctx) {
-      if (settings.boot_mode === "off") window.HudBoot.skip();
+      if (ctx.themeSwitch || settings.boot_mode === "off") window.HudBoot.skip();
       else window.HudBoot.start(ctx.version, settings.boot_mode);
       // эффекты запускаются всегда, а включены ли — решает apply
       window.HudLabelGlitch.start();

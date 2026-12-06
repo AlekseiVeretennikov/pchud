@@ -9,6 +9,7 @@
 (() => {
   const NS = "http://www.w3.org/2000/svg";
   const FRAME_MS = 16;                       // ~60 кадров/с: плавные стрелки и движение ленты
+  const reducedDigitMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const INKS = { violet: "#3b2a86", red: "#a3241c", green: "#1f6b34", blue: "#1d4f9a" };
   /* Осциллограф светится тем же, чем и цифры: при люминесцентных — бирюзой ИВ-11,
      при барабанах и газоразрядных лампах — оранжевым неоном, как шкалы накопителей.
@@ -58,6 +59,7 @@
   /* Стрелка: пружина с затуханием. С «перелётом» — недодемпфированная (проскакивает
      и возвращается), без него — подходит к значению плавно, не перелетая. */
   function needle(g, cx, cy, toAngle) {
+    const host = g.closest("[data-gauge]");
     const n = { angle: toAngle(0), vel: 0, target: toAngle(0), toAngle };
     const paint = () => g.setAttribute("transform", `rotate(${n.angle.toFixed(2)} ${cx} ${cy})`);
     n.step = (dt) => {
@@ -76,7 +78,14 @@
       if (!moving) { n.angle = n.target; n.vel = 0; paint(); }
       return moving;
     };
-    n.set = (v) => { const t = n.toAngle(v); if (t !== n.target) { n.target = t; wake(n); } };
+    n.set = (v) => {
+      const wasMissing = host.hasAttribute("data-missing");
+      host.toggleAttribute("data-missing", v == null);
+      if (v == null) { movers.delete(n); return; }
+      const target = toAngle(v);
+      if (wasMissing) { n.angle = n.target = target; n.vel = 0; paint(); }
+      else if (target !== n.target) { n.target = target; wake(n); }
+    };
     paint();
     return n;
   }
@@ -113,16 +122,16 @@
       for (const c of cells) { c.p = c.from + (c.to - c.from) * e; place(c); }
       return t < 1;
     };
-    d.set = (v) => {
+    let lastNumber;
+    d.set = (v, decimals = frac) => {
       const off = v == null || Number.isNaN(v);
-      let target = [];
-      if (!off) {
-        const n = Math.max(0, Math.min(Math.round(v * 10 ** frac), 10 ** (digits + frac) - 1));
-        target = String(n).padStart(digits + frac, "0").split("").map(Number);
-      }
+      const n = off ? null : Math.max(0, Math.min(Math.round(v * 10 ** decimals), 10 ** cells.length - 1));
+      if (n === lastNumber) return;
+      lastNumber = n;
+      const target = off ? [] : String(n).padStart(cells.length, "0").split("").map(Number);
       let moved = false;
       cells.forEach((c, i) => {
-        if (off || c.dash) {                       // прочерк ↔ цифра — без прокрутки
+        if (off || c.dash || reducedDigitMotion.matches) {
           c.dash = off;
           c.p = c.from = c.to = off ? 0 : target[i];
           place(c);
@@ -135,6 +144,7 @@
       });
       el.classList.toggle("sv-drum--off", off);
       if (moved) { d.t0 = performance.now(); wake(d); }
+      else movers.delete(d);
     };
     return d;
   }
@@ -160,7 +170,7 @@
       if (style === "nixie") {
         c.className = "sv-nix";
         c.innerHTML = '<b class="sv-nix__ghost" aria-hidden="true">-</b><b class="sv-nix__live">-</b>';
-        cells.push({ el: c, ghost: c.firstChild, live: c.lastChild, ghostFx: null, liveFx: null, cur: "-" });
+        cells.push({ ghost: c.firstChild, live: c.lastChild, cur: null });
       } else {
         c.className = "sv-vfd";
         c.innerHTML = vfdSvg("sv-vfd__base") + vfdSvg("sv-vfd__live");
@@ -175,18 +185,17 @@
       const old = c.cur;
       c.cur = ch;
       if (style === "nixie") {
-        c.ghost.textContent = old;
+        // Два катода меняются ролями. Яркость плавно переходит к новому состоянию.
+        if (old !== null) {
+          const outgoing = c.live;
+          c.live = c.ghost;
+          c.ghost = outgoing;
+          c.ghost.className = "sv-nix__ghost";
+          c.ghost.setAttribute("aria-hidden", "true");
+          c.live.className = "sv-nix__live";
+          c.live.removeAttribute("aria-hidden");
+        }
         c.live.textContent = ch;
-        if (c.ghostFx) c.ghostFx.cancel();
-        if (c.liveFx) c.liveFx.cancel();
-        c.ghostFx = c.ghost.animate(
-          [{ opacity: 0.72, filter: "blur(0)" }, { opacity: 0, filter: "blur(1.2px)" }],
-          { duration: 230, easing: "ease-out", fill: "forwards" },
-        );
-        c.liveFx = c.live.animate(
-          [{ opacity: 0.35, filter: "blur(0.8px)" }, { opacity: 1, filter: "none" }],
-          { duration: 180, easing: "ease-out" },
-        );
       } else {
         const lit = SEG[ch] || "";
         for (const segment of c.segments) {
@@ -196,16 +205,16 @@
     };
     return {
       el,
-      set(v) {
+      set(v, decimals = frac) {
         const off = v == null || Number.isNaN(v);
         el.classList.toggle("sv-ind--off", off);
         let chars;
         if (off) chars = cells.map(() => "-");
         else {
-          const n = Math.max(0, Math.min(Math.round(v * 10 ** frac), 10 ** (digits + frac) - 1));
+          const n = Math.max(0, Math.min(Math.round(v * 10 ** decimals), 10 ** cells.length - 1));
           chars = String(n).padStart(digits + frac, "0").split("");
           if (style === "vfd") {                     // ведущие нули гаснут, единицы — всегда
-            for (let i = 0; i < digits - 1 && chars[i] === "0"; i++) chars[i] = " ";
+            for (let i = 0; i < cells.length - decimals - 1 && chars[i] === "0"; i++) chars[i] = " ";
           }
         }
         cells.forEach((c, i) => show(c, chars[i]));
@@ -228,13 +237,21 @@
   function setInd(id, v) {
     const r = inds.get(id);
     if (!r) return;
-    r.v = v; r.obj.set(v);
+    r.v = v;
+    let decimals = r.frac;
+    if (r.slot.classList.contains("sv-slot--compact-temp")) {
+      // Три позиции: 99,9 → 100. Место под разделитель остаётся на щите.
+      const whole = v != null && Math.round(v * 10) >= 1000;
+      r.slot.classList.toggle("sv-slot--whole", whole);
+      if (whole) decimals = 0;
+    }
+    r.obj.set(v, decimals);
   }
   function remountAll() {
-    for (const r of inds.values()) {
+    for (const [id, r] of inds) {
       r.obj = indicator(r.digits, r.frac, r.cls);
       r.slot.replaceChildren(r.obj.el);
-      r.obj.set(r.v);
+      setInd(id, r.v);
     }
   }
   const ind = (id, digits, frac = 0, cls = "") =>
@@ -310,11 +327,12 @@
           <g class="sv-pointer-shadow"><g class="sv-needle" id="${needleId}"><line x1="${cx}" y1="${cy - 30}" x2="${cx}" y2="${cy - R + 25}" class="sv-needle__body" stroke-width="2"/>
             <line x1="${cx}" y1="${cy - R + 37}" x2="${cx}" y2="${cy - R + 25}" class="sv-needle__tip" stroke-width="2"/></g></g></svg>
         <rect y="${h - 32}" width="${w}" height="32" fill="#1d1c1a"/>
-        <text x="${cx}" y="${h - 10}" class="sv-num sv-num--light" font-size="18">${unit}</text>
+        <text x="${cx}" y="${h - 10}" class="sv-num sv-num--light sv-gauge-unit" font-size="18">${unit}</text>
         <text x="${w - 8}" y="${h - 11}" text-anchor="end" class="sv-mark">кл. 1,5</text>
         <text x="8" y="${h - 11}" class="sv-mark">⊓ ∼</text>
         <rect width="${w}" height="${h - 32}" class="sv-glass" opacity="0.6"/></svg>`;
       host.innerHTML = `<div class="sv-rbezel">${s}</div>`;
+      m.unitLabel = host.querySelector(".sv-gauge-unit");
       const prev = m.needle;
       m.needle = needle(host.querySelector(".sv-needle"), cx, cy, ang);
       if (prev) { m.needle.angle = prev.angle; }       // после смены шкалы стрелка едет с места
@@ -326,6 +344,7 @@
         if (next && next !== m.max) { m.max = next; build(); }
       }
       m.needle.set(v);
+      setText(m.unitLabel, v == null ? "—" : unit);
     };
     return m;
   }
@@ -725,13 +744,13 @@
         const temp = g.temp_key ? `<span class="sv-ccd__t sv-edge__v" title="Температура чиплета">${ind(`core_group_${g.temp_key}`, 3, 0, "sv-slot--core")}<span class="sv-unit">°C</span></span>` : "";
         const ids = g.cores;
         return `<div class="sv-ccd"><div class="sv-sect">${name ? `<b>${name}</b>` : ""}${tag}<span>ядра ${ids[0] + 1}–${ids[ids.length - 1] + 1}</span>
-            ${temp}</div>
+            <span class="sv-cores__legend">Нагрузка, %</span>${temp}</div>
           <div class="sv-strip">${ids.map((id) => `<div class="sv-edge" data-core="${id}">
             <span class="sv-edge__n">Я${id + 1}</span>
             <div class="sv-edge__body">
               <div class="sv-edge__pair"><div class="sv-edge__face"><div class="sv-edge__nums">${EDGE_NUMS}</div><i class="sv-edge__ptr"></i></div><div class="sv-vbar"><i></i></div></div>
               <span class="sv-edge__v">${ind(`core_f_${id}`, 1, 2, "sv-slot--core")}<span class="sv-unit">ГГц</span></span>
-              <span class="sv-edge__v">${ind(`core_t_${id}`, 2, 1, "sv-slot--core")}<span class="sv-unit">°C</span></span></div></div>`).join("")}</div></div>`;
+              <span class="sv-edge__v">${ind(`core_t_${id}`, 2, 1, "sv-slot--core sv-slot--compact-temp")}<span class="sv-unit">°C</span></span></div></div>`).join("")}</div></div>`;
       }).join("") + `</div>`;
       host.title = "Шкала с красной стрелкой — нагрузка ядра, %; светящийся столбик — температура 30–100 °C";
       host.classList.toggle("sv-cores--one", groups.length === 1);
@@ -742,15 +761,18 @@
       const el = host.querySelector(`[data-core="${c.id}"]`);
       if (!el) continue;
       el.classList.toggle("sv-edge--sleep", !!c.sleep);
-      const load = c.sleep || c.load == null ? 0 : Math.max(0, Math.min(100, c.load));
-      el.querySelector(".sv-edge__ptr").style.bottom = `calc(4px + ${(load / 100).toFixed(3)} * (100% - 8px))`;
+      const load = c.sleep ? 0 : c.load;
+      const pointer = el.querySelector(".sv-edge__ptr");
+      pointer.hidden = load == null;
+      if (load != null) pointer.style.bottom = `calc(4px + ${(Math.max(0, Math.min(100, load)) / 100).toFixed(3)} * (100% - 8px))`;
       setInd(`core_f_${c.id}`, c.sleep || c.clock == null ? null : c.clock / 1000);
       const t = c.temp != null ? Number(c.temp) : null;
       setInd(`core_t_${c.id}`, t);                   // с десятыми: окошко той же ширины, что у частоты
       const tslot = el.querySelector(`[data-ind="core_t_${c.id}"]`);
       if (tslot) tslot.classList.toggle("sv-slot--hot", t != null && t >= CORE_HOT);
       segFill(el.querySelector(".sv-vbar"), t, 30, 100, CORE_HOT, TEMP_RED_SHARE);
-      el.title = `Ядро ${c.id + 1}: ${c.sleep ? "спит" : `${Math.round(load)} %`}${c.temp != null ? `, ${Math.round(c.temp)} °C` : ""}`;
+      const loadText = load == null ? "нет данных о нагрузке" : `нагрузка ${Math.round(load)} %`;
+      el.title = `Ядро ${c.id + 1}: ${c.sleep ? "спит" : loadText}${c.temp != null ? `, ${Math.round(c.temp)} °C` : ""}`;
     }
     for (const g of groups) {
       if (g.temp_key) setInd(`core_group_${g.temp_key}`, num(m[g.temp_key]));
@@ -815,10 +837,10 @@
       [...inds.keys()].filter((k) => k.startsWith("dimm")).forEach((k) => inds.delete(k));
       const line = (d) => `<div class="sv-dimmline"><span class="sv-cap">DIMM${d.slot}</span>
           <div class="sv-bar2"><div class="sv-seg sv-seg--dimm" data-dimmbar="${d.slot}"><i></i></div></div>
-          <span class="sv-edge__v">${ind(`dimm${d.slot}`, 2, 1, "sv-slot--sm")}<span class="sv-unit">°C</span></span></div>`;
+          <span class="sv-edge__v">${ind(`dimm${d.slot}`, 2, 1, "sv-slot--sm sv-slot--compact-temp")}<span class="sv-unit">°C</span></span></div>`;
       host.innerHTML = list.length ? `<div class="sv-dimmhead">
           <span class="sv-plate sv-plate--sm">Планки</span>
-          <span class="sv-edge__v"><span class="sv-cap">Макс. с запуска</span>${ind("dimm_max", 2, 1, "sv-slot--sm")}<span class="sv-unit">°C</span></span>
+          <span class="sv-edge__v"><span class="sv-cap">Макс. с запуска</span>${ind("dimm_max", 2, 1, "sv-slot--sm sv-slot--compact-temp")}<span class="sv-unit">°C</span></span>
         </div>${list.map(line).join("")}
         <div class="sv-dimmscale"><div>${dimmTicks.join("")}</div></div>` : "";
       host.querySelectorAll("[data-ind]").forEach(mount);
@@ -850,7 +872,7 @@
           <div class="sv-bar2" title="Заполненность диска"><div class="sv-seg"><i></i></div></div>
           <span class="sv-drive__v">${ind(`drv_p_${d.letter}`, 3, 0, "sv-slot--xs")}<span class="sv-unit">%</span></span>
           <span class="sv-drive__v">${ind(`drv_u_${d.letter}`, big(d) ? 2 : 4, big(d) ? 1 : 0, "sv-slot--xs")}<span class="sv-drive__tot">из ${total}</span></span>
-          <span class="sv-drive__v">${ind(`drv_t_${d.letter}`, 2, 0, "sv-slot--xs")}<span class="sv-unit">°C</span></span></div>`;
+          <span class="sv-drive__v">${ind(`drv_t_${d.letter}`, 3, 0, "sv-slot--xs")}<span class="sv-unit">°C</span></span></div>`;
       }).join("") +
         `<div class="sv-drive sv-drive--rw"><span class="sv-cap">Чтение</span>${ind("rw_r", 4, 0, "sv-slot--xs")}
           <span class="sv-cap">Запись</span>${ind("rw_w", 4, 0, "sv-slot--xs")}<span class="sv-unit">МБ/с</span></div>`
@@ -871,7 +893,9 @@
       segFill(row.querySelector(".sv-seg"), p);
       const t = d.temp != null ? Math.round(d.temp) : null;
       const [amber, red] = d.kind === "HDD" ? [45, 55] : [60, 75];
-      if (t != null) hot = Math.max(hot, t >= red ? 2 : t >= amber ? 1 : 0);
+      const severity = level(d.temp, [amber, red]);
+      hot = Math.max(hot, severity);
+      markCritical(`drv_t_${d.letter}`, severity);
       setInd(`drv_p_${d.letter}`, p != null ? Math.round(p) : null);
       setInd(`drv_u_${d.letter}`, d.used_gb == null ? null : big(d) ? d.used_gb / 1024 : Math.round(d.used_gb));
       setInd(`drv_t_${d.letter}`, t);
@@ -893,6 +917,9 @@
   }
 
   const level = (v, [a, r]) => (v == null ? 0 : v >= r ? 2 : v >= a ? 1 : 0);
+  function markCritical(id, severity) {
+    inds.get(id)?.slot.classList.toggle("sv-slot--critical", severity === 2);
+  }
 
   function setRec(id, hist, cfg, value, sub) {
     const box = $(`[data-rec="${id}"]`);
@@ -924,9 +951,12 @@
     const hs = num(m.gpu_hotspot);
     setInd("gpu_hotspot", hs);
     $('[data-ind="gpu_hotspot"]').closest(".sv-readout").title = hs != null && gpuT != null ? `на ${Math.round(hs - gpuT)} °C горячее ГП` : "Горячая точка ГП (Hot Spot)";
-    lamp("cpu", level(cpuT, LAMP.cpu));
-    // у ГП перегревом считается и горячая точка
-    lamp("gpu", Math.max(level(gpuT, LAMP.gpu), level(hs, LAMP.hotspot)));
+    const cpuLevel = level(cpuT, LAMP.cpu), gpuLevel = level(gpuT, LAMP.gpu), hsLevel = level(hs, LAMP.hotspot);
+    markCritical("cpu_temp", cpuLevel);
+    markCritical("gpu_temp", gpuLevel);
+    markCritical("gpu_hotspot", hsLevel);
+    lamp("cpu", cpuLevel);
+    lamp("gpu", Math.max(gpuLevel, hsLevel));
 
     renderCores(snap.cores || [], snap.core_groups, m);
 
@@ -993,19 +1023,19 @@
   window.HudThemes.register({
     id: "soviet",
     exclusiveRender: true,
-    name: "Приборная панель (в работе)",
-    description: "Тема в разработке: щит приборов в советском духе со стрелками, счётчиками, самописцами и сигнальными лампами",
+    name: "Приборная панель",
+    description: "Щит со стрелочными приборами, цифровыми табло и лампами перегрева. Графики на ленте самописца или экране осциллографа.",
     preview: "themes/previews/soviet.jpg",
-    defaults: { case: "enamel", digits: "drum", large_frame: "metal", small_frame: "recessed", segment_glass: "smoked",
+    defaults: { case: "modules", digits: "drum", large_frame: "metal", small_frame: "recessed", segment_color: "amber",
+      segment_custom: "#a6bccb", segment_glass: "smoked",
       core_layout: "cassette", overshoot: true, rec: "paper", rec_frame: true, paper: "bright", ink: "violet", lamps: true },
     sections: [
       { title: "Корпус", items: [
         { key: "case", type: "choice", options: [
-          ["enamel", "Эмаль", "#56635b"],
-          ["black", "Порошковая сталь", "#171715"],
+          ["modules", "Светлый", "#b8b4a9"],
           ["black-gloss", "Гладкая чёрная эмаль", "#0e0e0e"],
-          ["modules", "Светлый", "#b8b4a9"]],
-          hint: "гладкая чёрная эмаль — ровный глубокий чёрный цвет; порошковая сталь — мелкозернистое покрытие; светлый — модули в графитовой раме" },
+          ["black", "Порошковая сталь", "#171715"]],
+          hint: "Светлые модули в графитовой раме, гладкая чёрная поверхность или сталь с мелкозернистым покрытием." },
       ] },
       { title: "Цифры", items: [
         { key: "digits", type: "choice", options: [
@@ -1015,7 +1045,12 @@
         { key: "small_frame", type: "choice", label: "Малые табло", options: frameOptions },
       ] },
       { title: "Приборы", items: [
-        { key: "segment_glass", type: "choice", label: "Стекло сегментных шкал", showIf: ["case", "modules"],
+        { key: "segment_color", type: "choice", label: "Цвет сегментных шкал", vertical: true, options: [
+          ["amber", "Янтарный", "#ff9a38"], ["turquoise", "Бирюзовый", "#4fe6c6"],
+          ["white", "Белый", "#e9e7df"], ["blue", "Голубой", "#79c5ff"], ["custom", "Свой цвет", "var(--sv-segment-custom)"]],
+          hint: "шкалы ядер, памяти и накопителей. При высоких значениях загораются красные сегменты" },
+        { key: "segment_custom", type: "color", inline: true, showIf: ["segment_color", "custom"] },
+        { key: "segment_glass", type: "choice", label: "Стекло сегментных шкал",
           options: [["smoked", "Дымчатое"], ["clear", "Прозрачное"]] },
         { key: "core_layout", type: "choice", label: "Блок ядер", options: [
           ["cassette", "Кассета"], ["separate", "Отдельные приборы"]] },
@@ -1046,6 +1081,9 @@
       const html = document.documentElement;
       html.dataset.svCase = settings.case;
       html.dataset.svDigits = settings.digits;
+      html.toggleAttribute("data-sv-alarms", settings.lamps);
+      html.dataset.svSegmentColor = settings.segment_color;
+      html.style.setProperty("--sv-segment-custom", settings.segment_custom);
       html.dataset.svLargeFrame = settings.large_frame;
       html.dataset.svSmallFrame = settings.small_frame;
       html.dataset.svSegmentGlass = settings.segment_glass;

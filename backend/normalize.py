@@ -376,6 +376,8 @@ def collect_cores(readings: list) -> list:
                         clocks[cid] = float(r.value)
 
         elif r.kind == "usage":
+            # Оригинальная метка HWiNFO сохраняет смысл при переименовании датчика.
+            label = _norm(getattr(r, "original_label", "")) or label
             # LHM: "CPU Core #N"
             # N=1-16 → поток 0 каждого ядра; N=17-32 → поток 1
             m = re.fullmatch(r"cpu\s+core\s*#(\d+)", label)
@@ -386,16 +388,12 @@ def collect_cores(readings: list) -> list:
                 elif 17 <= n <= 32:
                     thread1[n - 17] = float(r.value)
             else:
-                # HWiNFO: "Core N T0 Использование" / "Core N T1 Usage" (0-based)
-                m = re.match(r"core\s+(\d+)\s+t(\d+)\b", label)
+                # Usage и Utility имеют одинаковые номера ядра и потока.
+                m = re.fullmatch(r"(?:cpu\s+)?core\s+(\d+)(?:\s+t([01]))?\s+"
+                                 r"(?:usage|utilization|load|использование|загрузка|нагрузка)", label)
                 if m:
-                    cid, tid = int(m.group(1)), int(m.group(2))
-                    (thread0 if tid == 0 else thread1)[cid] = float(r.value)
-                else:
-                    # HWiNFO (англ., без SMT-потоков): "CPU Core N Usage"
-                    m = re.search(r"\bcpu\s+core\s+(\d+)\s+usage\b", label)
-                    if m:
-                        thread0[int(m.group(1))] = float(r.value)
+                    threads = thread1 if m.group(2) == "1" else thread0
+                    threads[int(m.group(1))] = float(r.value)
 
         elif r.kind == "temp":
             # HWiNFO: "Core N" или "CoreN (CCDX)" (0-based)
@@ -413,7 +411,6 @@ def collect_cores(readings: list) -> list:
         else:
             thread0[cid] = round(t1, 1)
 
-    # HWiNFO (Core Utility) может отдавать чуть больше 100% — клампим
     def _pct(v):
         return None if v is None else round(min(100.0, max(0.0, v)), 1)
 
